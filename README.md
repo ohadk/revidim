@@ -97,3 +97,13 @@ Auth: `Authorization: Bearer $API_TOKEN`, or HTTP Basic with the UI credentials.
 - `GET /api/export/dump`: NDJSON, one full customer per line
 - `POST /api/policy-checks` `{policy_key, verdict: active|inactive|null, note}`: mark a life/pension policy
 - `GET /api/meta`: lookups and import stats
+
+## Hosted copy (Vercel + Neon) with encryption
+
+- `npm run push:cloud` copies the local DB to the cloud DB (`NEON_DATABASE_URL_UNPOOLED`) with every personal field encrypted
+  (AES-256-GCM, key from `DATA_KEY`; see `src/lib/crypto.ts`). Policy checks made in the hosted app are kept.
+- Search on the encrypted DB uses `search_index` (HMAC fingerprints of name words and prefixes, ID, phones, car numbers, email).
+  Full ID/phone numbers match exactly; partial numbers don't.
+- Vercel env: `DATABASE_URL` (Neon), `DATA_KEY` (sensitive), `ENCRYPTED_DB=1`, `APP_USER`, `APP_PASSWORD`, `API_TOKEN`, `CACHE_DIR=/tmp/revidim-cache`.
+- **Keep `DATA_KEY` safe:** without it the cloud data cannot be read; if it leaks, rotate it and re-run `push:cloud`.
+- Document scans are not uploaded yet; the viewer shows "file not available".
