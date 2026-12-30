@@ -1,4 +1,5 @@
 import { q } from './db';
+import { encryptedDb, queryTokens } from './crypto';
 
 export type CustomerFilters = {
   q?: string;            // name / ID / phone / customer # / policy # / car #
@@ -16,7 +17,23 @@ export function buildWhere(f: CustomerFilters) {
   const where: string[] = [];
   const params: unknown[] = [];
   const p = (v: unknown) => { params.push(v); return '$' + params.length; };
-  if (f.q?.trim()) {
+  if (f.q?.trim() && encryptedDb()) {
+    // Encrypted DB: match keyed fingerprints (search_index) — every word must match; digits match ID/phone/car exactly,
+    // customer # and policy numbers (not encrypted) as before.
+    const s = f.q.trim();
+    const { words, digits } = queryTokens(s);
+    const conds: string[] = [];
+    if (words.length) conds.push(`c.lak_num IN (SELECT lak_num FROM search_index WHERE token = ANY(${p(words)}) GROUP BY lak_num
+      HAVING count(DISTINCT token) = ${words.length})`);
+    const raw = s.replace(/\D/g, '');
+    if (digits && !words.length) {
+      const d = p(raw), dl = p('%' + raw + '%');
+      conds.push(`(c.lak_num::text = ${d} OR c.lak_num IN (SELECT lak_num FROM search_index WHERE token = ${p(digits)})
+        OR EXISTS (SELECT 1 FROM policies x WHERE x.lak_num=c.lak_num AND x.policy_number LIKE ${dl})
+        OR EXISTS (SELECT 1 FROM life_policies x WHERE x.lak_num=c.lak_num AND x.policy_number LIKE ${dl}))`);
+    }
+    where.push(conds.length ? conds.join(' AND ') : 'false');
+  } else if (f.q?.trim()) {
     const s = f.q.trim();
     const digits = s.replace(/\D/g, '');
     const like = p('%' + s + '%');
@@ -55,7 +72,9 @@ export async function listCustomers(f: CustomerFilters, opts: { page?: number; p
   const { sql, params } = buildWhere(f);
   const pageSize = Math.min(Math.max(opts.pageSize ?? 50, 1), 1000);
   const page = Math.max(1, opts.page ?? 1);
-  const order = SORTS[opts.sort ?? 'activity'] ?? SORTS.activity;
+  // names are ciphertext on the encrypted DB, so a name sort falls back to customer number
+  const sortKey = opts.sort === 'name' && encryptedDb() ? 'lak' : opts.sort ?? 'activity';
+  const order = SORTS[sortKey] ?? SORTS.activity;
   const [rows, [{ total }]] = await Promise.all([
     q(`SELECT c.lak_num, c.full_name, c.id_number, c.city, coalesce(c.phone_mobile, c.phone_home, c.phone_work) AS phone, c.email,
               c.status, c.status_reason, c.product_types, c.active_types, c.needs_check_count,
