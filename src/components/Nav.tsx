@@ -9,6 +9,7 @@ export default function Nav({ reviewCount, renewCount }: { reviewCount: number; 
     { href: '/customers', label: 'לקוחות', ico: '👥' },
     { href: '/renewals', label: 'חידושים', ico: '↻', count: renewCount },
     { href: '/review', label: 'לבדיקה', ico: '✓', count: reviewCount },
+    { href: '/sync', label: 'סנכרון', ico: '☁' },
     { href: '/export', label: 'ייצוא ו-API', ico: '⇩' },
   ];
   return (

@@ -307,3 +307,21 @@ code { font-size: 12.5px; background: var(--surface-3); padding: 1px 5px; border
 .doc-title small { font-size: 12px; }
 .docs-tools select { max-width: 100%; }
 .docs-tools { flex-wrap: wrap; } .docs-tools input { flex-basis: 100%; }
+
+/* ---------- sync progress ---------- */
+.sync { display: grid; gap: 16px; }
+.sync-card { padding: 20px 22px; }
+.sync-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.sync-card-head h2 { font-size: 17px; margin: 0; }
+.sync-total { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: baseline; margin-bottom: 16px; }
+.sync-total strong { font-size: 22px; }
+.sync-row { margin: 12px 0; }
+.sync-row-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; font-size: 14px; }
+.sync-row-head .muted { font-size: 13px; }
+.sync-pct { margin-inline-start: auto; font-variant-numeric: tabular-nums; font-weight: 600; }
+.sync-bar { height: 10px; border-radius: 6px; background: var(--surface-3); overflow: hidden; }
+.sync-fill { height: 100%; border-radius: 6px; transition: width .8s ease; background: var(--accent); }
+.sync-fill.tone-green { background: var(--series-3); }
+.sync-sources { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 14px; }
+.sync-sources li { display: flex; justify-content: space-between; border-bottom: 1px dashed var(--border); padding: 4px 0; }
+.sync-sub { font-size: 14px; margin: 20px 0 4px; }
