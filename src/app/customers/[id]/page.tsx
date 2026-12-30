@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getCustomerFull } from '../../../lib/customers';
-import { CUSTOMER_STATUS, STATUS_REASON, PRODUCT_TYPES, fmtDate, initials, subtypeLabel, type ProductType } from '../../../lib/labels';
+import { SUBTYPES, CUSTOMER_STATUS, STATUS_REASON, PRODUCT_TYPES, fmtDate, initials, subtypeLabel, type ProductType } from '../../../lib/labels';
 import Tabs from '../../../components/Tabs';
 import DocViewer from '../../../components/DocViewer';
 import { ElementaryCard, LifeCard } from '../../../components/ProductCards';
 import CloudActions from '../../../components/CloudActions';
+import { listTasks } from '../../../lib/tasks';
 import { q } from '../../../lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -34,6 +35,8 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   for (const l of life_policies) policyLabels[l.policy_key] = `${subtypeLabel(l.subtype, l.product_type)} · ${l.company_name ?? ''} · ${l.policy_number}`;
   const today = new Date().toISOString().slice(0, 10);
   const [{ n: openTasks }] = await q<{ n: number }>(`SELECT count(*)::int n FROM agency_tasks WHERE lak_num = $1 AND status = 'open'`, [c.lak_num]);
+  const companies = await q<{ code: number; name: string }>(`SELECT code, name FROM companies WHERE NOT is_quote ORDER BY name`);
+  const pendingPolicies = (await listTasks('open', c.lak_num)).filter((t) => t.kind === 'policy_new');
   const policyOptions = [...live.filter((p: any) => p.status === 'active'), ...life_policies].map((p: any) => ({ key: p.policy_key, number: p.policy_number, label: policyLabels[p.policy_key] }));
   const unknownOpen = life_policies.filter((l: any) => l.status === 'unknown' && (!l.expected_end_date || l.expected_end_date >= today));
 
@@ -51,6 +54,19 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
     return elem.filter((p: any) => p.status === 'active').length + life.filter((l: any) => l.status === 'active' || (l.status === 'unknown' && (!l.expected_end_date || l.expected_end_date >= today))).length; };
   const productsPanel = (onlyCurrent: boolean) => (
     <>
+      {pendingPolicies.length > 0 && (
+        <section className="type-section">
+          <div className="type-title"><h2>נוספו באתר · ממתינות להזנה ברבידים</h2><a className="muted small" href={`/tasks?customer=${c.lak_num}`}>לכרטיסים ←</a></div>
+          <div className="products">{pendingPolicies.map((t) => (
+            <div key={t.id} className="card product pending-policy">
+              <div className="row" style={{ justifyContent: 'space-between' }}><b>{SUBTYPES[t.payload.subtype]?.icon} {t.payload.subtype_label}</b>
+                <span className="pill tone-amber">ממתינה לרבידים</span></div>
+              <div className="muted small">{t.payload.company_name ?? ''} · פוליסה <span className="ltr">{t.payload.policy_number}</span></div>
+              {(t.payload.start_date || t.payload.end_date) && <div className="small">{fmtDate(t.payload.start_date)} – {fmtDate(t.payload.end_date)}</div>}
+              {t.payload.premium && <div className="small">פרמיה ₪{t.payload.premium}</div>}
+              <div className="muted small">נוספה ע"י {t.created_by} · {new Date(t.created_at).toLocaleDateString('he-IL')}</div>
+            </div>))}</div>
+        </section>)}
       {(Object.keys(PRODUCT_TYPES) as ProductType[]).sort((a, b) => currentCount(b) - currentCount(a)).map((t) => {
         const { elem, life } = byType(t);
         const isCurrent = (s: string, end?: string) => s === 'active' || (s === 'unknown' && (!end || end >= today));
@@ -130,7 +146,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         </div>
       </div>
 
-      <CloudActions lak={c.lak_num} openTasks={openTasks} policies={policyOptions}
+      <CloudActions lak={c.lak_num} openTasks={openTasks} policies={policyOptions} companies={companies}
         customer={{ phone_mobile: c.phone_mobile, phone_mobile2: c.phone_mobile2, phone_home: c.phone_home, phone_work: c.phone_work,
           email: c.email, address: c.address, city: c.city, zip: c.zip }} />
 
@@ -142,7 +158,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
 
       <Tabs tabs={[
         { id: 'overview', label: 'מוצרים', count: live.length + life_policies.length, content: productsPanel(true) },
-        { id: 'documents', label: 'מסמכים', count: docs.length, content: <DocViewer docs={docs} policyLabels={policyLabels} /> },
+        { id: 'documents', label: 'מסמכים', count: docs.length, content: <DocViewer docs={docs} policyLabels={policyLabels} contact={{ name: c.full_name, mobile: c.phone_mobile ?? c.phone_mobile2 ?? null, email: c.email }} /> },
         { id: 'claims', label: 'תביעות', count: claims.length, content: claims.length ? (
           <div className="card table-wrap"><table>
             <thead><tr><th>תביעה</th><th>חברה</th><th>פוליסה</th><th>אירוע</th><th>נפתחה</th><th>סטטוס</th><th className="num">סכום</th><th>מוסך / שמאי</th><th>פרטים</th></tr></thead>

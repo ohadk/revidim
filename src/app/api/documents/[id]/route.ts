@@ -5,6 +5,7 @@ import { tiffToPdf, isTiff, sourcePath, contentTypeFor } from '../../../../lib/d
 import { getDecrypted, storageConfigured } from '../../../../lib/filestore';
 
 export const runtime = 'nodejs';
+export const maxDuration = 60;
 
 /** GET /api/documents/:id — TIFF scans are converted to PDF on first request (cached). ?raw=1 returns the original file. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {

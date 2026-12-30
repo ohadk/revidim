@@ -4,15 +4,18 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 
-type Mode = null | 'note' | 'document' | 'contact';
+type Mode = null | 'note' | 'document' | 'contact' | 'policy';
+import { SUBTYPES, PRODUCT_TYPES } from '../lib/labels';
 const FIELDS: [string, string, string?][] = [
   ['phone_mobile', 'נייד', 'ltr'], ['phone_mobile2', 'נייד 2', 'ltr'], ['phone_home', 'טלפון בבית', 'ltr'], ['phone_work', 'טלפון בעבודה', 'ltr'],
   ['email', 'אימייל', 'ltr'], ['address', 'כתובת'], ['city', 'עיר'], ['zip', 'מיקוד', 'ltr'],
 ];
 
-export default function CloudActions({ lak, customer, policies, openTasks }: {
+export default function CloudActions({ lak, customer, policies, openTasks, companies = [] }: {
   lak: number; customer: Record<string, any>; policies: { key: string; label: string; number: string }[]; openTasks: number;
+  companies?: { code: number; name: string }[];
 }) {
+  const [subtype, setSubtype] = useState('car');
   const router = useRouter();
   const [mode, setMode] = useState<Mode>(null);
   const [pending, start] = useTransition();
@@ -46,17 +49,21 @@ export default function CloudActions({ lak, customer, policies, openTasks }: {
       body: JSON.stringify({ changes, note: f.get('note') }) }), 'נוצר כרטיס לעדכון הפרטים ברבידים');
   };
 
+  const submitPolicy = (f: FormData) => call(() => fetch(`/api/customers/${lak}/policy-new`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(Object.fromEntries(f.entries())) }), 'הפוליסה נשמרה ונוצר כרטיס להקמה ברבידים');
+
   return (
     <div className="cloud-actions">
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <button className={'btn ghost sm' + (mode === 'note' ? ' on' : '')} onClick={() => setMode(mode === 'note' ? null : 'note')}>＋ הערה</button>
         <button className={'btn ghost sm' + (mode === 'document' ? ' on' : '')} onClick={() => setMode(mode === 'document' ? null : 'document')}>＋ מסמך</button>
+        <button className={'btn ghost sm' + (mode === 'policy' ? ' on' : '')} onClick={() => setMode(mode === 'policy' ? null : 'policy')}>＋ פוליסה</button>
         <button className={'btn ghost sm' + (mode === 'contact' ? ' on' : '')} onClick={() => setMode(mode === 'contact' ? null : 'contact')}>✎ עדכון פרטי קשר</button>
         {openTasks > 0 && <a className="pill tone-amber" href={`/tasks?customer=${lak}`}>{openTasks} עדכונים ממתינים להזנה ברבידים</a>}
         {done && <span className="pill tone-green" role="status">✓ {done}</span>}
       </div>
       {mode && (
-        <form className="card card-pad cloud-form" action={mode === 'note' ? submitNote : mode === 'document' ? submitDoc : submitContact}>
+        <form className="card card-pad cloud-form" action={mode === 'note' ? submitNote : mode === 'document' ? submitDoc : mode === 'policy' ? submitPolicy : submitContact}>
           <p className="muted small" style={{ marginTop: 0 }}>השינוי לא נכתב לרבידים אוטומטית — ייווצר כרטיס ב"עדכונים לרבידים" והמשרד יזין אותו ברבידים.</p>
           {mode === 'note' && <>
             <label>הערה<textarea name="text" rows={3} required autoFocus /></label>
@@ -68,6 +75,22 @@ export default function CloudActions({ lak, customer, policies, openTasks }: {
             <label>תיאור<input name="description" placeholder="למשל: רישיון רכב 2027" /></label>
             {policies.length > 0 && <label>פוליסה (לא חובה)<select name="policy_key" defaultValue=""><option value="">—</option>
               {policies.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select></label>}
+          </>}
+          {mode === 'policy' && <>
+            <div className="form-grid">
+              <label>סוג<select name="subtype" value={subtype} onChange={(e) => setSubtype(e.target.value)}>
+                {(Object.keys(PRODUCT_TYPES) as (keyof typeof PRODUCT_TYPES)[]).map((t) => (
+                  <optgroup key={t} label={PRODUCT_TYPES[t].he}>{Object.entries(SUBTYPES).filter(([, v]) => v.type === t)
+                    .map(([k, v]) => <option key={k} value={k}>{v.icon} {v.he}</option>)}</optgroup>))}</select></label>
+              <label>חברת ביטוח<select name="company_code" defaultValue=""><option value="">—</option>
+                {companies.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select></label>
+              <label>מס' פוליסה<input name="policy_number" required dir="ltr" /></label>
+              {subtype === 'car' && <label>מס' רכב<input name="car_number" dir="ltr" /></label>}
+              <label>תחילת ביטוח<input name="start_date" type="date" /></label>
+              <label>סיום ביטוח<input name="end_date" type="date" /></label>
+              <label>פרמיה (₪)<input name="premium" inputMode="decimal" dir="ltr" /></label>
+            </div>
+            <label>הערה (לא חובה)<input name="note" /></label>
           </>}
           {mode === 'contact' && <>
             <div className="form-grid">{FIELDS.map(([k, label, dir]) => (

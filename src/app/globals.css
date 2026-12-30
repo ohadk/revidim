@@ -347,3 +347,62 @@ code { font-size: 12.5px; background: var(--surface-3); padding: 1px 5px; border
 .task-table th, .task-table td { text-align: start; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .task-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
 .task-note { flex: 1; min-width: 180px; }
+.renew-mark { display: grid; gap: 2px; justify-items: start; }
+.renew-form { display: grid; gap: 6px; min-width: 180px; }
+.renew-form select, .renew-form input { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; }
+tr.row-muted td { opacity: .6; }
+
+/* ---------- document loading / share / comments ---------- */
+.docs-preview { position: relative; }
+.doc-loading { display: grid; place-items: center; align-content: center; gap: 14px; min-height: 520px; text-align: center; padding: 24px; }
+.doc-loading-art { position: relative; width: 92px; height: 116px; }
+.doc-loading-art .sheet { position: absolute; inset: 0; border-radius: 8px; background: var(--surface, #fff); border: 1px solid var(--border);
+  box-shadow: 0 4px 14px rgba(0,0,0,.08); }
+.doc-loading-art .s3 { transform: rotate(-8deg) translate(-8px, 4px); opacity: .5; animation: sheetA 2.4s ease-in-out infinite; }
+.doc-loading-art .s2 { transform: rotate(5deg) translate(6px, 2px); opacity: .75; animation: sheetB 2.4s ease-in-out infinite; }
+.doc-loading-art .s1 { padding: 16px 12px; display: grid; gap: 8px; align-content: start; overflow: hidden; }
+.doc-loading-art .s1 i { display: block; height: 6px; border-radius: 3px; background: var(--border); }
+.doc-loading-art .s1 i:nth-child(1) { width: 60%; background: var(--accent-soft); }
+.doc-loading-art .s1 i:nth-child(3) { width: 80%; } .doc-loading-art .s1 i:nth-child(5) { width: 45%; }
+.doc-loading-art .scan { position: absolute; inset-inline: 0; top: 0; height: 28px;
+  background: linear-gradient(to bottom, transparent, var(--accent-ring), transparent); animation: scan 1.6s ease-in-out infinite; }
+@keyframes scan { 0% { transform: translateY(-30px); } 100% { transform: translateY(120px); } }
+@keyframes sheetA { 50% { transform: rotate(-11deg) translate(-11px, 6px); } }
+@keyframes sheetB { 50% { transform: rotate(8deg) translate(9px, 3px); } }
+.doc-loading-msg { font-weight: 600; font-size: 15px; }
+.doc-loading-bar { width: min(280px, 70%); height: 6px; border-radius: 99px; background: var(--border); overflow: hidden; }
+.doc-loading-bar span { display: block; height: 100%; width: 35%; border-radius: 99px; background: var(--accent); animation: indet 1.3s ease-in-out infinite; transition: width .2s; }
+@keyframes indet { 0% { transform: translateX(120%); } 100% { transform: translateX(-320%); } }
+@media (prefers-reduced-motion: reduce) { .doc-loading-art *, .doc-loading-bar span { animation: none !important; } }
+.share { position: relative; }
+.share-menu { position: absolute; inset-inline-end: 0; top: calc(100% + 6px); z-index: 30; min-width: 250px; padding: 6px; border-radius: 12px;
+  background: var(--surface, #fff); border: 1px solid var(--border); box-shadow: 0 12px 32px rgba(0,0,0,.18); display: grid; }
+.share-menu button { display: flex; gap: 10px; align-items: center; text-align: start; padding: 9px 10px; border: 0; background: none; border-radius: 8px; color: inherit; font: inherit; cursor: pointer; }
+.share-menu button:hover { background: var(--accent-soft); }
+.share-menu button span:last-child { display: grid; } .share-menu small { color: var(--muted); font-size: 12px; }
+.share-ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--border); }
+.share-ico.wa { background: #25d36633; }
+.share-hint { color: var(--muted); font-size: 12px; padding: 6px 10px 4px; border-top: 1px solid var(--border); margin-top: 4px; }
+.share-toast { position: absolute; inset-inline-end: 0; top: calc(100% + 6px); z-index: 29; width: 260px; padding: 10px 12px; border-radius: 10px;
+  background: var(--text, #111); color: var(--surface, #fff); font-size: 13px; }
+.doc-comments { border-bottom: 1px solid var(--border); padding: 10px 14px; display: grid; gap: 8px; max-height: 240px; overflow: auto; }
+.doc-comment { background: var(--accent-soft); border-radius: 10px; padding: 8px 12px; }
+.doc-comment-text { white-space: pre-wrap; }
+.doc-comment .linkbtn { margin-inline-start: 8px; }
+.doc-comment-add { display: flex; gap: 8px; }
+.doc-comment-add input { flex: 1; font: inherit; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; }
+.pending-policy { border: 1px dashed var(--border-strong); padding: 14px; display: grid; gap: 4px; }
+.scan-panel { padding: 14px 16px; border-bottom: 1px solid var(--border); display: grid; gap: 8px; }
+.scan-q { font-weight: 600; }
+.scan-sugs { display: flex; gap: 8px; flex-wrap: wrap; }
+.scan-sug { display: grid; text-align: start; gap: 2px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: inherit; font: inherit; cursor: pointer; max-width: 320px; }
+.scan-sug.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent-ring); }
+.scan-sug small { color: var(--muted); font-size: 12px; } .scan-why { color: var(--text-2) !important; }
+.scan-search { position: relative; }
+.scan-search input, .scan-desc { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; }
+.scan-desc { width: auto; flex: 1; min-width: 180px; }
+.scan-found { position: absolute; inset-inline: 0; top: calc(100% + 4px); z-index: 20; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.15); display: grid; padding: 4px; }
+.scan-found button { text-align: start; padding: 8px 10px; border: 0; background: none; color: inherit; font: inherit; border-radius: 6px; cursor: pointer; }
+.scan-found button:hover, .scan-found button.on { background: var(--accent-soft); }
+.scan-callout { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; color: inherit; border-inline-start: 4px solid var(--accent); }
+.scan-callout:hover { color: inherit; background: var(--accent-soft); }

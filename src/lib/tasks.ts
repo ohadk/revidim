@@ -4,7 +4,7 @@
 import { q } from './db';
 import { encryptJson, encryptedDb } from './crypto';
 
-export type TaskKind = 'note' | 'document' | 'contact_update';
+export type TaskKind = 'note' | 'document' | 'contact_update' | 'policy_new';
 export type Task = {
   id: number; lak_num: number; kind: TaskKind; policy_key: string | null; document_id: number | null;
   payload: any; status: 'open' | 'done' | 'skipped'; created_by: string | null; created_at: string;

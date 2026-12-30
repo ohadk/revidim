@@ -548,3 +548,44 @@ CREATE TABLE IF NOT EXISTS agent_staging (
   created_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (id, idx)
 );
+
+-- ---------- scans in the Revidim folder that no Revidim document record points to (agency assigns or deletes them) ----------
+CREATE TABLE IF NOT EXISTS unassigned_scans (
+  id            serial PRIMARY KEY,
+  scan_ref      text NOT NULL UNIQUE,            -- keyed hash of the file path (stable)
+  file_path     text NOT NULL,                   -- relative to REVIDIM_ROOT (encrypted on the hosted DB)
+  file_size     bigint,
+  file_date     date,                            -- file time / fax folder date
+  pages         int,
+  in_storage    boolean NOT NULL DEFAULT false,
+  suggestions   text,                            -- JSON [{lak_num, score, reasons:[{kind, value, policy_key?}]}] (encrypted on the hosted DB)
+  status        text NOT NULL DEFAULT 'open',    -- open | assigned | deleted | filed_in_revidim
+  note          text,
+  assigned_lak  int,
+  document_id   int,                             -- documents.id created when assigned
+  resolved_by   text,
+  resolved_at   timestamptz,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS unassigned_scans_status_idx ON unassigned_scans(status);
+
+-- ---------- comments on documents, made in the web app (by doc_ref, so they survive syncs) ----------
+CREATE TABLE IF NOT EXISTS document_comments (
+  id          serial PRIMARY KEY,
+  doc_ref     text NOT NULL,
+  lak_num     int,
+  text        text NOT NULL,                     -- encrypted on the hosted DB
+  created_by  text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS document_comments_ref_idx ON document_comments(doc_ref);
+
+-- ---------- renewals: "won't renew" marks made in the web app (by policy_key, survive syncs) ----------
+CREATE TABLE IF NOT EXISTS renewal_marks (
+  policy_key  text PRIMARY KEY,
+  decision    text NOT NULL DEFAULT 'not_renewing',   -- not_renewing
+  reason      text,                                   -- price | other_agent | sold | cancelled | other
+  note        text,                                   -- encrypted on the hosted DB
+  marked_by   text,
+  marked_at   timestamptz NOT NULL DEFAULT now()
+);

@@ -16,7 +16,8 @@
     "agent:code": "tsx scripts/agent-code.ts",
     "agent:dev": "tsx agent/src/main.ts",
     "agent:build": "tsx agent/build.ts",
-    "agent:publish": "tsx scripts/agent-publish.ts"
+    "agent:publish": "tsx scripts/agent-publish.ts",
+    "scans": "tsx scripts/unassigned-scans.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1199.0",

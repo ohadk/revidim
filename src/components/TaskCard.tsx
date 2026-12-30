@@ -7,6 +7,7 @@ const KIND: Record<string, { ico: string; he: string; todo: string }> = {
   note: { ico: '📝', he: 'הערה חדשה', todo: 'להוסיף את ההערה בתיק הלקוח ברבידים' },
   document: { ico: '📄', he: 'מסמך חדש', todo: 'להוריד את המסמך ולסרוק / לצרף אותו לתיק ברבידים' },
   contact_update: { ico: '☎️', he: 'עדכון פרטי קשר', todo: 'לעדכן את הפרטים בכרטיס הלקוח ברבידים' },
+  policy_new: { ico: '🛡️', he: 'פוליסה חדשה', todo: 'להקים את הפוליסה בתיק הלקוח ברבידים (הכרטיס ייסגר לבד כשהפוליסה תגיע מרבידים)' },
 };
 
 function Copy({ text }: { text: string }) {
@@ -66,7 +67,15 @@ export default function TaskCard({ t }: { t: any }) {
               <a className="btn ghost sm" href={`/api/documents/${t.document_id}?raw=1&download=1`}>⇩ הורדה</a></>}
           </div>
           {p.description && p.description !== p.file_name && <div style={{ marginTop: 6 }}>{p.description}</div>}
+          {p.revidim_path && <div className="small muted" style={{ marginTop: 4 }}>הסריקה כבר נמצאת בתיקיית רבידים (ללא רשומה): <span className="ltr">{p.revidim_path}</span></div>}
           {t.policy_number && <div className="small muted" style={{ marginTop: 4 }}>לשייך לפוליסה {t.policy_company ?? ''} <span className="ltr">{t.policy_number}</span></div>}
+        </>}
+        {t.kind === 'policy_new' && <>
+          <table className="task-table"><tbody>{([['סוג', p.subtype_label], ['חברה', p.company_name], ['מס\' פוליסה', p.policy_number],
+            ['תקופה', [p.start_date, p.end_date].filter(Boolean).map((d: string) => new Date(d).toLocaleDateString('he-IL')).join(' – ')],
+            ['פרמיה', p.premium && `₪${p.premium}`], ['מס\' רכב', p.car_number]] as [string, string | null][]).filter(([, v]) => v).map(([k, v]) => (
+            <tr key={k}><td>{k}</td><td><b dir="auto">{v}</b></td><td>{(k.startsWith('מס') || k === 'פרמיה') && <Copy text={String(v).replace('₪', '')} />}</td></tr>))}</tbody></table>
+          {p.note && <div className="small" style={{ marginTop: 6 }}>הערה: {p.note}</div>}
         </>}
         {t.kind === 'contact_update' && <>
           <table className="task-table"><thead><tr><th>שדה</th><th>ברבידים כעת</th><th>הערך החדש</th><th /></tr></thead>

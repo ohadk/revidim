@@ -1,5 +1,5 @@
 import { q } from './db';
-import { encryptedDb, queryTokens } from './crypto';
+import { docRef, encryptedDb, queryTokens } from './crypto';
 
 export type CustomerFilters = {
   q?: string;            // name / ID / phone / customer # / policy # / car #
@@ -117,7 +117,7 @@ export async function getCustomerFull(lak: number) {
               c.sum_insured, c.duration_years, c.until_age, c.status_code
          FROM life_coverages c JOIN life_policies l ON l.id = c.life_policy_id WHERE l.lak_num = $1 ORDER BY c.life_policy_id, c.line_no`, [lak]),
     q(`SELECT d.id, d.rt_num, d.file_key, d.policy_number, d.claim_number, d.description, d.doc_date, d.doc_type, cl.label AS doc_type_label,
-              d.source, d.file_path, d.file_size, d.is_deleted, d.policy_key, d.link_source, d.in_storage, d.origin
+              d.source, d.file_path, d.file_size, d.is_deleted, d.policy_key, d.link_source, d.in_storage, d.origin, d.rt_num AS _rt, d.lak_num AS _lak, d.doc_ref
        FROM documents d LEFT JOIN code_labels cl ON cl.kind = 51 AND cl.code = d.doc_type
        WHERE d.lak_num = $1 ORDER BY d.doc_date DESC NULLS LAST, d.id DESC`, [lak]),
     q(`SELECT t.*, co.name AS company_name, st.label AS status_label FROM claims t
@@ -140,6 +140,10 @@ export async function getCustomerFull(lak: number) {
     return m;
   };
   const byPolicy = group(endorsements, 'policy_id'), byLife = group(coverages, 'life_policy_id');
+  // comments made in the web app, by the document's stable doc_ref (computed here for the local, un-synced DB)
+  const refOf = (d: any) => d.doc_ref ?? docRef({ lak_num: d._lak, rt_num: d._rt, file_key: d.file_key, doc_date: d.doc_date });
+  const comments = new Map((await q<{ doc_ref: string; n: number }>(`SELECT doc_ref, count(*)::int n FROM document_comments WHERE lak_num = $1 GROUP BY 1`, [lak]))
+    .map((r) => [r.doc_ref, r.n]));
   return {
     customer,
     policies: policies.map((p) => ({ ...p, endorsements: byPolicy.get(p.id) ?? [] })),
@@ -147,7 +151,9 @@ export async function getCustomerFull(lak: number) {
     documents: documents.map((d) => {
       // on the hosted (encrypted) copy only uploaded files can be opened
       const notSynced = encryptedDb() && !d.in_storage;
-      return { ...d, url: d.file_path && !notSynced ? `/api/documents/${d.id}` : null, not_synced: !!d.file_path && notSynced };
+      const { _lak, _rt, ...rest } = d;
+      return { ...rest, comment_count: comments.get(refOf(d)) ?? 0,
+        url: d.file_path && !notSynced ? `/api/documents/${d.id}` : null, not_synced: !!d.file_path && notSynced };
     }),
     claims, notes, communications: comms, contacts, recent_activity: activity,
   };

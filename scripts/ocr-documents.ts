@@ -8,16 +8,12 @@
 // keyed by file path, so they survive re-imports and a scan is only processed once (again if its size changes).
 // A document is linked only when the scan contains exactly one of *that customer's* policy numbers.
 import { config } from 'dotenv';
-import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { cpus, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { promisify } from 'node:util';
+import { cpus } from 'node:os';
+import { join } from 'node:path';
 import pg from 'pg';
-import sharp from 'sharp';
+import { ocrScan } from './lib/ocr.ts';
 config({ path: '.env.local' });
 
-const run = promisify(execFile);
 const arg = (k: string, d?: string) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const statuses = (arg('status', 'active') as string).split(',');
 const limit = Number(arg('limit', '0'));
@@ -25,7 +21,6 @@ const concurrency = Number(arg('concurrency', String(Math.max(2, cpus().length -
 const validate = Number(arg('validate', '0')); // OCR N already-linked scans to measure accuracy
 const MAX_PAGES = Number(arg('pages', '4'));
 const ROOT = process.env.REVIDIM_ROOT!;
-const TESSDATA = resolve('.tessdata');
 
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await db.connect();
@@ -39,33 +34,7 @@ const { rows: docs } = await db.query(`
    ORDER BY d.file_path ${validate ? 'DESC' : ''} ${limit || validate ? `LIMIT ${validate || limit}` : ''}`, [statuses]);
 console.log(`${docs.length} scans to OCR (statuses: ${statuses.join(',')}, ${concurrency} workers)`);
 
-async function ocr(path: string): Promise<{ pages: number; text: string; numbers: string[]; compact: string }> {
-  const dir = mkdtempSync(join(tmpdir(), 'revidim-ocr-'));
-  try {
-    const meta = await sharp(path, { failOn: 'none' }).metadata();
-    const pages = meta.pages ?? 1;
-    let text = '';
-    for (let i = 0; i < Math.min(pages, MAX_PAGES); i++) {
-      const img = sharp(path, { page: i, failOn: 'none' });
-      const m = await img.metadata();
-      let h = m.height!;
-      if (m.width === 1728 && h < 1400) h *= 2; // low-res fax: non-square pixels
-      const scale = m.width! < 2400 ? 1.5 : 1;
-      const png = join(dir, `p${i}.png`);
-      await img.resize(Math.round(m.width! * scale), Math.round(h * scale), { fit: 'fill' }).greyscale().normalise().png().toFile(png);
-      const { stdout } = await run('tesseract', [png, 'stdout', '-l', 'heb+eng', '--tessdata-dir', TESSDATA],
-        { env: { ...process.env, OMP_THREAD_LIMIT: '1' }, maxBuffer: 20 * 1024 * 1024 });
-      text += stdout + '\n';
-    }
-    // whole numbers: digit groups separated by a single space / dash / slash are joined (e.g. "1087 172 476")
-    const runs = text.match(/\d+(?:[ \-/]\d+)*/g) ?? [];
-    const numbers = [...new Set([...runs, ...runs.flatMap((r) => r.split(/[ \-/]/))]
-      .map((x) => x.replace(/\D/g, '').replace(/^0+/, '')).filter((x) => x.length >= 6))];
-    return { pages, text, numbers, compact: text.replace(/[\s\-/]+/g, '') };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
+const ocr = (p: string) => ocrScan(p, MAX_PAGES);
 
 let done = 0, failed = 0;
 const t0 = Date.now();

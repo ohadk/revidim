@@ -6,7 +6,7 @@
 //   encryptBundle(bundle)   → same shape with personal fields encrypted (what is sent to the cloud)
 //   lookupTables(db)        → small shared tables (companies, products, labels, …) with their fingerprints
 import { createHmac } from 'node:crypto';
-import { encrypt, encryptJson, indexTokens, token } from '../../src/lib/crypto.ts';
+import { encrypt, encryptJson, indexTokens, docRef } from '../../src/lib/crypto.ts';
 import type { Queryable } from './importer.ts';
 
 /** table → [encrypted text columns, encrypted JSON columns] on the hosted database */
@@ -49,7 +49,7 @@ const DROP: Record<string, string[]> = {
 const strip = (t: string, r: Row) => { for (const c of DROP[t] ?? []) delete r[c]; return r; };
 
 /** Stable id of a Revidim document record across syncs (database ids change on every import). */
-export const docRef = (d: Row) => token('doc', `${d.lak_num}|${d.rt_num ?? ''}|${d.file_key ?? ''}|${d.doc_date ?? ''}`);
+export { docRef };
 
 export async function buildBundles(db: Queryable, onlyLak?: number[]): Promise<Map<number, Bundle>> {
   const where = (alias = '') => (onlyLak ? `WHERE ${alias}lak_num = ANY($1)` : '');

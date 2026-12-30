@@ -8,6 +8,8 @@
 //   - agency_tasks
 // Nothing here ever writes to the agency PC: changes made in the web app become agency_tasks cards.
 
+import { decryptDeep } from './crypto';
+
 export type Db = { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> };
 type Row = Record<string, unknown>;
 export type PushBundle = {
@@ -95,6 +97,7 @@ export async function applyBundles(db: Db, bundles: PushBundle[]): Promise<numbe
           AND n.end_date > p.end_date ORDER BY n.start_date LIMIT 1)
       WHERE p.end_date IS NOT NULL AND p.status <> 'deleted' AND p.lak_num = ANY($1)`, [laks]);
     await db.query(`SELECT refresh_customer_status(x) FROM unnest($1::int[]) x`, [laks]);
+    await closeArrivedPolicies(db, laks);
     await insertRows(db, 'agent_sync_state', bundles.map((b) => ({ lak_num: b.lak_num, hash: b.hash, updated_at: new Date().toISOString() })), { upsertKey: 'lak_num' });
     await db.query('COMMIT');
   } catch (e) {
@@ -102,6 +105,23 @@ export async function applyBundles(db: Db, bundles: PushBundle[]): Promise<numbe
     throw e;
   }
   return bundles.length;
+}
+
+/** Cards for policies added on the site close by themselves once Revidim has a policy with that number for the customer. */
+async function closeArrivedPolicies(db: Db, laks: number[]) {
+  const open = (await db.query(`SELECT id, lak_num, payload FROM agency_tasks WHERE kind = 'policy_new' AND status = 'open' AND lak_num = ANY($1)`, [laks])).rows;
+  if (!open.length) return;
+  const norm = (v: unknown) => String(v ?? '').replace(/\D/g, '').replace(/^0+/, '');
+  const have = new Set((await db.query(`SELECT lak_num, policy_number FROM policies WHERE lak_num = ANY($1)
+    UNION ALL SELECT lak_num, policy_number FROM life_policies WHERE lak_num = ANY($1)`, [open.map((t) => t.lak_num)])).rows
+    .map((r) => `${r.lak_num}|${norm(r.policy_number)}`));
+  for (const t of open) {
+    const p = decryptDeep(t.payload) as unknown;
+    const payload = (typeof p === 'string' ? JSON.parse(p) : p) as { policy_number?: string };
+    if (norm(payload?.policy_number).length >= 3 && have.has(`${t.lak_num}|${norm(payload.policy_number)}`))
+      await db.query(`UPDATE agency_tasks SET status = 'done', resolved_by = 'revidim', resolved_at = now(),
+        resolution_note = 'הפוליסה הגיעה מרבידים' WHERE id = $1`, [t.id]);
+  }
 }
 
 /** Re-attach cloud-owned facts (OCR links, uploaded copies) to freshly replaced document rows. */

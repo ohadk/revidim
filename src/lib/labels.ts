@@ -58,7 +58,12 @@ export const subtypeLabel = (s: string, type?: string) => (s === 'other' && type
 
 export const fmtDate = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : '—');
 export const fmtMoney = (n: number | null | undefined) => (n == null || n === 0 ? '—' : '₪' + Math.round(n).toLocaleString('he-IL'));
-export const daysUntil = (d: string | null) => (d ? Math.round((Date.parse(d) - Date.now()) / 86400000) : null);
+/** Whole calendar days from today (Israel time) to a 'YYYY-MM-DD' date: tomorrow = 1, whatever the hour. */
+export const daysUntil = (d: string | null) => {
+  if (!d) return null;
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date()); // YYYY-MM-DD
+  return Math.round((Date.parse(d.slice(0, 10)) - Date.parse(today)) / 86400000);
+};
 
 export function initials(name: string | null) {
   if (!name) return '?';

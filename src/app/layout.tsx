@@ -19,7 +19,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const [counts] = await q<{ review: number; renew: number; tasks: number; imported: string | null }>(`SELECT
     (SELECT count(*)::int FROM life_policies l JOIN customers c ON c.lak_num = l.lak_num WHERE NOT c.is_deleted AND l.status='unknown'
        AND (l.expected_end_date IS NULL OR l.expected_end_date >= current_date)) review,
-    (SELECT count(*)::int FROM policies WHERE status='active' AND renewed_by IS NULL AND end_date BETWEEN current_date AND current_date + 30) renew,
+    (SELECT count(*)::int FROM policies p WHERE status='active' AND renewed_by IS NULL AND end_date BETWEEN current_date AND current_date + 30
+       AND NOT EXISTS (SELECT 1 FROM renewal_marks m WHERE m.policy_key = p.policy_key)) renew,
     (SELECT count(*)::int FROM agency_tasks WHERE status = 'open') tasks,
     (SELECT max(finished_at)::text FROM import_runs) imported`);
   return (

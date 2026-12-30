@@ -4,6 +4,7 @@ import { q } from '../../lib/db';
 import { SUBTYPES, subtypeLabel, fmtDate, fmtMoney, PRODUCT_TYPES } from '../../lib/labels';
 import AutoForm from '../../components/AutoForm';
 import PolicyCheck from '../../components/PolicyCheck';
+import { scanCounts } from '../../lib/scans';
 
 export const dynamic = 'force-dynamic';
 type SP = Record<string, string | undefined>;
@@ -12,6 +13,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const scope = (['open', 'ended', 'checked'].includes(sp.scope ?? '') ? sp.scope : 'open') as 'open' | 'ended' | 'checked';
   const page = Math.max(1, Number(sp.page ?? 1));
+  const scans = await scanCounts();
   const [res, [c]] = await Promise.all([
     getReviewQueue({ scope, type: sp.type, subtype: sp.subtype, page }),
     q<{ open: number; ended: number; checked: number; active: number }>(`SELECT
@@ -30,6 +32,13 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
         <div><h1>בדיקת פוליסות חיים ופנסיה</h1>
           <p>ביטוחי חיים, בריאות, סיעוד, מנהלים ופנסיה אינם מתחדשים כל שנה, ומודול החיים ברבידים לא עודכן מאז 2010. בדקו כל פוליסה וסמנו אם היא עדיין פעילה.</p></div>
       </div>
+      {scans.open > 0 && (
+        <Link href="/review/scans" className="card card-pad scan-callout">
+          <span style={{ fontSize: 26 }} aria-hidden>🗂️</span>
+          <span><b>{scans.open.toLocaleString('he-IL')} סריקות ללא שיוך ללקוח</b>
+            <span className="muted small" style={{ display: 'block' }}>{scans.suggested.toLocaleString('he-IL')} מהן עם הצעה אוטומטית למי הן שייכות — לשייך או למחוק</span></span>
+          <span className="btn sm" style={{ marginInlineStart: 'auto' }}>לסריקות ←</span>
+        </Link>)}
       <div className="card card-pad stack" style={{ gap: 8, marginBottom: 14 }}>
         <div className="row spread"><b>{pct}% נבדקו</b><span className="muted small">{c.checked} נבדקו · {c.active} אושרו פעילות · {c.open} ממתינות · {c.ended} שתקופתן כנראה הסתיימה</span></div>
         <div className="progress"><div style={{ width: `${pct}%` }} /></div>

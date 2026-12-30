@@ -116,3 +116,7 @@ export function indexTokens(names: (string | null | undefined)[], numbers: (stri
   }
   return [...out];
 }
+
+/** Stable id of a Revidim document record across syncs (database ids change on every import). */
+export const docRef = (d: { lak_num?: unknown; rt_num?: unknown; file_key?: unknown; doc_date?: unknown }) =>
+  token('doc', `${d.lak_num}|${d.rt_num ?? ''}|${d.file_key ?? ''}|${d.doc_date ?? ''}`);

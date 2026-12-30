@@ -26,9 +26,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   await putEncrypted(path, Buffer.from(await file.arrayBuffer()));
   const e = (v: string | null) => (v && encryptedDb() ? encrypt(v) : v);
   const today = new Date().toISOString().slice(0, 10);
-  const [d] = await q<{ id: number }>(`INSERT INTO documents (lak_num, file_key, description, doc_date, file_path, file_size, policy_key, link_source, in_storage, origin)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, 'cloud') RETURNING id`,
-    [lak, e(name), e(description), today, e(path), file.size, policyKey, policyKey ? 'cloud' : null]);
+  const [d] = await q<{ id: number }>(`INSERT INTO documents (lak_num, file_key, description, doc_date, file_path, file_size, policy_key, link_source, in_storage, origin, doc_ref)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, 'cloud', $9) RETURNING id`,
+    [lak, e(name), e(description), today, e(path), file.size, policyKey, policyKey ? 'cloud' : null, 'c:' + randomUUID()]);
   await createTask({ lak_num: lak, kind: 'document', created_by: who, document_id: d.id, policy_key: policyKey,
     payload: { file_name: name, description, size: file.size, date: today } });
   return Response.json({ ok: true, id: d.id });

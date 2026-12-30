@@ -22,10 +22,12 @@ export async function getDashboard() {
               co.name company_name, p.policy_number, p.end_date, p.car_number
          FROM policies p JOIN customers c ON c.lak_num = p.lak_num LEFT JOIN companies co ON co.code = p.company_code
         WHERE p.status = 'active' AND p.renewed_by IS NULL AND p.end_date BETWEEN current_date AND current_date + 30
+          AND NOT EXISTS (SELECT 1 FROM renewal_marks m WHERE m.policy_key = p.policy_key)
         ORDER BY p.end_date LIMIT 8`),
     q<{ d30: number; d60: number; d90: number }>(`SELECT
         count(*) FILTER (WHERE end_date <= current_date + 30)::int d30, count(*) FILTER (WHERE end_date <= current_date + 60)::int d60,
-        count(*)::int d90 FROM policies WHERE status='active' AND renewed_by IS NULL AND end_date BETWEEN current_date AND current_date + 90`),
+        count(*)::int d90 FROM policies p WHERE status='active' AND renewed_by IS NULL AND end_date BETWEEN current_date AND current_date + 90
+          AND NOT EXISTS (SELECT 1 FROM renewal_marks m WHERE m.policy_key = p.policy_key)`),
     q<{ policies: number; customers: number; checked: number }>(`SELECT
         count(*) FILTER (WHERE status='unknown' AND (expected_end_date IS NULL OR expected_end_date >= current_date))::int policies,
         count(DISTINCT lak_num) FILTER (WHERE status='unknown' AND (expected_end_date IS NULL OR expected_end_date >= current_date))::int customers,
@@ -39,15 +41,16 @@ export async function getDashboard() {
     review: review[0], companies, lastImport: lastImport[0]?.finished_at ?? null };
 }
 
-export async function getRenewals(days: number, includeRenewed: boolean, type?: string) {
-  return q(`SELECT p.id, p.lak_num, c.full_name, coalesce(c.phone_mobile, c.phone_home, c.phone_work) phone, c.email,
+export async function getRenewals(days: number, includeRenewed: boolean, type?: string, includeMarked = false) {
+  return q(`SELECT p.id, p.policy_key, m.decision, m.reason AS mark_reason, m.note AS mark_note, m.marked_by, m.marked_at, p.lak_num, c.full_name, coalesce(c.phone_mobile, c.phone_home, c.phone_work) phone, c.email,
                    p.subtype, p.product_type, p.product_name, co.name company_name, p.policy_number, p.start_date, p.end_date,
                    p.car_number, p.premium_total, p.renewed_by, r.policy_number renewed_by_number
               FROM policies p JOIN customers c ON c.lak_num = p.lak_num LEFT JOIN companies co ON co.code = p.company_code
               LEFT JOIN policies r ON r.id = p.renewed_by
+              LEFT JOIN renewal_marks m ON m.policy_key = p.policy_key
              WHERE p.status = 'active' AND p.end_date BETWEEN current_date - 7 AND current_date + $1::int
-               AND ($2 OR p.renewed_by IS NULL) AND ($3::text IS NULL OR p.subtype = $3)
-             ORDER BY p.end_date, c.full_name`, [days, includeRenewed, type ?? null]);
+               AND ($2 OR p.renewed_by IS NULL) AND ($3::text IS NULL OR p.subtype = $3) AND ($4 OR m.policy_key IS NULL)
+             ORDER BY p.end_date, c.full_name`, [days, includeRenewed, type ?? null, includeMarked]);
 }
 
 export async function getReviewQueue(opts: { subtype?: string; type?: string; page: number; scope: 'open' | 'ended' | 'checked' }) {
