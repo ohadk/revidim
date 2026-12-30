@@ -224,7 +224,8 @@ CREATE TABLE IF NOT EXISTS documents (
 ,
   policy_key    text,                             -- linked policy (policies / life_policies .policy_key)
   link_source   text,                             -- revidim | description | ocr
-  in_storage    boolean NOT NULL DEFAULT false    -- an encrypted copy is in file storage (see document_uploads)
+  in_storage    boolean NOT NULL DEFAULT false,   -- an encrypted copy is in file storage (see document_uploads)
+  cloud_status  text NOT NULL DEFAULT 'upload'     -- upload | kept_at_agency (older than the retention rule; file stays on the agency PC)
 );
 CREATE INDEX IF NOT EXISTS documents_lak_idx ON documents(lak_num);
 CREATE INDEX IF NOT EXISTS documents_policy_idx ON documents(policy_key);
@@ -460,3 +461,24 @@ CREATE TABLE IF NOT EXISTS document_uploads (
   object_key  text NOT NULL,
   uploaded_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- ---------- retention: which files go to the cloud ----------
+-- A file is uploaded if any document using it is recent (or undated) or belongs to a current policy:
+--   elementary policy active or ended within N years; life/pension policy active, or unchecked and not yet ended.
+-- Everything else is 'kept_at_agency': the record stays in the app, the file stays on the agency PC.
+CREATE OR REPLACE FUNCTION apply_retention(years int DEFAULT 2) RETURNS void LANGUAGE sql AS $$
+  WITH keep AS (
+    SELECT d.file_path, bool_or(
+         d.doc_date IS NULL OR d.doc_date >= current_date - make_interval(years => years)
+      OR p.status = 'active' OR p.end_date >= current_date - make_interval(years => years)
+      OR l.status = 'active'
+      OR (l.status = 'unknown' AND (l.expected_end_date IS NULL OR l.expected_end_date >= current_date - make_interval(years => years)))
+    ) AS keep
+      FROM documents d
+      LEFT JOIN policies p ON p.policy_key = d.policy_key
+      LEFT JOIN life_policies l ON l.policy_key = d.policy_key
+     WHERE d.file_path IS NOT NULL
+     GROUP BY d.file_path)
+  UPDATE documents d SET cloud_status = CASE WHEN k.keep THEN 'upload' ELSE 'kept_at_agency' END
+    FROM keep k WHERE k.file_path = d.file_path;
+$$;

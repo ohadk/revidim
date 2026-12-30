@@ -359,7 +359,8 @@ async function main() {
 
   await client.query(`UPDATE documents d SET in_storage = true FROM document_uploads u
     WHERE u.file_path = d.file_path AND u.file_size IS NOT DISTINCT FROM d.file_size`);
-  await client.query('SELECT link_documents()'); // documents → policies (Revidim number, description, OCR)
+  await client.query('SELECT link_documents()');
+  // retention rule available but not used: all files are uploaded (run SELECT apply_retention(2) to keep old files at the agency) // documents → policies (Revidim number, description, OCR)
 
   // ---- renewals: a later policy of the same customer & sub-type that starts within 60 days of this one's end
   await client.query(`UPDATE policies p SET renewed_by = (
