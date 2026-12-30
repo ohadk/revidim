@@ -1,0 +1,14 @@
+services:
+  db:
+    image: postgres:16
+    container_name: revidim-db
+    environment:
+      POSTGRES_USER: revidim
+      POSTGRES_PASSWORD: revidim
+      POSTGRES_DB: revidim
+    ports:
+      - "127.0.0.1:5544:5432"
+    volumes:
+      - revidim-pg:/var/lib/postgresql/data
+volumes:
+  revidim-pg:

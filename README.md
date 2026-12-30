@@ -1,0 +1,99 @@
+# Revidim → Postgres customer app
+
+Reads the Revidim insurance CRM (read-only) at `REVIDIM_ROOT`, loads it into PostgreSQL, and serves a customer browser with a REST API and exports.
+
+## Run
+
+```bash
+npm run db:up        # Postgres 16 in Docker on 127.0.0.1:5544
+npm run db:schema    # create tables (idempotent)
+npm run import       # load Revidim → Postgres (~15s, re-run any time to re-sync; Revidim is still live)
+npm run build && npm run start   # http://localhost:3100  (login: APP_USER / APP_PASSWORD from .env.local)
+npm run export       # offline export → exports/<date>/ (customers.json, customers.ndjson, csv/*.csv, revidim.xlsx)
+npx tsx scripts/selftest.ts      # smoke test: queries + TIFF→PDF
+```
+
+**Change `APP_PASSWORD` and `API_TOKEN` in `.env.local`.** The data includes ID numbers, bank accounts and health/life policies.
+
+## Where the data comes from
+
+The live database is `rtwinba/db1/`: dBase III tables with Hebrew in Windows-1255. `db1.1`, `Copy of db1`, `DB0` and `1.1` are old backups and are ignored. Every row keeps its original fields in `raw jsonb`.
+
+| Postgres table | Revidim source | Notes |
+|---|---|---|
+| customers | `NETULAK.DBF` | key `lak_num` (LAK_NUM). 27 customers with policies but missing from NETULAK are rebuilt from the policy row (`source='policy_only'`) |
+| policies / policy_endorsements | `fpolisot.dbf` | one policy = (company, POLCAT, customer); each row is an endorsement (TOSEFET) |
+| life_policies / life_coverages | `rtwlfpol.DBF` | rows are coverage lines, grouped into 2,807 policies; status from manual checks |
+| policy_checks | (this app) | manual active/inactive marks, never truncated |
+| documents | `rtwpic.dbf` → `rtpic/tif4/**/<F_INDEX>.tif`, `rtwinba/word/*` | ~99.7% of files resolved; TIFF → PDF on demand, cached in `cache/pdf/` |
+| claims | `tviot.dbf` | |
+| notes | `rtwmsg.dbf` | notes / tasks / reminders |
+| communications | `BoxMailF.dbf` + `BOXMAILF.SMT`, `OutFax.dbf` + `OUTFAX.SMT` | message bodies read from the SIx memo files (`body`, `remarks`) |
+| contacts | `rtwphone.DBF` | |
+| activity_log | `activity.dbf` | used for `last_activity_date` |
+| companies / products / agents / life_products / employers | `Fhevrot`, `fpolname`, `FSOHNIM`, `RTWLFANF`, `lfmifal` | lookups |
+
+## Product types & status rules
+
+Every product is classified (`scripts/lib/classify.ts`) into a **type** and **sub-type**:
+
+| type | sub-types |
+|---|---|
+| `elementary` אלמנטרי | car, home, business, liability, personal_accident, other |
+| `life` חיים ובריאות | risk, health, nursing (סיעודי), disability (אכ"ע), accident, other |
+| `pension` פנסיוני ופיננסי | managers (ביטוח מנהלים), pension_fund, study_fund (השתלמות), provident (גמל), savings, annuity |
+
+Elementary-module policies are classified by product name and Revidim's product group. Life-module rows (`rtwlfpol`) are **coverage lines**: they are grouped into policies (`life_policies` + `life_coverages`). Employer-paid policies (`POL_KIND=1`) count as managers' insurance.
+
+**Elementary policy status**, from dates:
+- `deleted`: every row is flagged deleted in Revidim
+- `quote`: company 99, "הצעת מחיר"
+- `cancelled`: the last endorsement is a cancellation
+- `active`: the latest end date is today or later
+- `expired`: anything else
+
+**Life/pension policy status** is `unknown` until someone checks it. These policies don't renew yearly, and Revidim's life module has no usable status and was last updated in 2010.
+- **Mark a policy:** on the customer page or in the **לבדיקה** queue. The mark is stored in `policy_checks`, which **is kept across re-imports**.
+- **Expected end:** `expected_end_date` = start + duration (FLONG), or birth + cover-until age (FUPTO). It is shown as a hint, and policies past it are listed separately ("כנראה הסתיימה").
+
+**Customer status:**
+- `active`: an elementary policy in force, or a life/pension policy confirmed active
+- `needs_check`: has unchecked life/pension policies whose expected end hasn't passed
+- `inactive`: anything else. `status_reason` gives the why: expired, cancelled, life_ended, quote or no_policies.
+
+All customers are kept. Recompute after manual SQL changes with `SELECT refresh_customer_status(NULL)`.
+
+## Screens
+
+- **לוח בקרה:** KPIs, active vs. needs-checking per type and sub-type, upcoming renewals, check progress
+- **לקוחות:** filter by status, type (with "active only"), product, company and last activity, plus instant global search (press `/`)
+- **Customer page:** contact actions (call, WhatsApp, email), product cards grouped by type with inline checks, a documents tab with PDF preview, claims, notes, personal details, emails/faxes, activity log
+- **חידושים:** elementary policies ending in 30/60/90 days that haven't been renewed, with call/WhatsApp buttons
+- **לבדיקה:** the queue for checking life/pension policies
+
+## API
+
+Auth: `Authorization: Bearer $API_TOKEN`, or HTTP Basic with the UI credentials.
+
+**Filters** (accepted by every export and by the customer list):
+
+| Filter | Values |
+|---|---|
+| `q` | name, ID number, phone, customer #, policy # or car # |
+| `status` | `active`, `needs_check`, `inactive` (comma-separated) |
+| `type` / `activeType` | `elementary`, `life`, `pension`: has (ever / currently) this type |
+| `subtype` | e.g. `nursing`, `managers`, `car` |
+| `company` | company code |
+| `activeSince` | `YYYY-MM-DD` |
+| `includeDeleted` | `1` |
+
+**Endpoints:**
+
+- `GET /api/customers`: paged list
+- `GET /api/customers/:lak_num`: full nested customer record
+- `GET /api/documents/:id`: the file (PDF; `?raw=1` for the original)
+- `GET /api/export/:table?format=csv|json`: `customers`, `policies`, `life_policies`, `claims`, `documents`, `notes` or `communications`
+- `GET /api/export/workbook`: Excel workbook
+- `GET /api/export/dump`: NDJSON, one full customer per line
+- `POST /api/policy-checks` `{policy_key, verdict: active|inactive|null, note}`: mark a life/pension policy
+- `GET /api/meta`: lookups and import stats

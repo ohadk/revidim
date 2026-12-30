@@ -1,0 +1,35 @@
+{
+  "name": "revidim-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "db:up": "docker compose up -d db",
+    "db:schema": "tsx scripts/apply-schema.ts",
+    "import": "tsx scripts/import.ts",
+    "export": "tsx scripts/export.ts",
+    "dev": "next dev -p 3100",
+    "build": "next build",
+    "start": "next start -p 3100"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "next": "^15.5.31",
+    "pdf-lib": "^1.17.1",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "dotenv": "^18.0.10",
+    "tsx": "^4.23.18",
+    "typescript": "^6.0.3"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}
