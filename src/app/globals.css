@@ -298,3 +298,12 @@ code { font-size: 12.5px; background: var(--surface-3); padding: 1px 5px; border
 .login-foot { text-align: center; font-size: 12.5px; margin: 18px 0 0; }
 .logout { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .pw-wrap input { padding-inline-start: 56px; }
+
+/* ---------- document ↔ policy links ---------- */
+.product-docs { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; font-size: 13px; font-weight: 500; }
+.doc-policy { color: var(--accent) !important; }
+.doc-policy.auto { color: var(--text-2) !important; }
+.doc-title { display: flex; flex-direction: column; min-width: 0; }
+.doc-title small { font-size: 12px; }
+.docs-tools select { max-width: 100%; }
+.docs-tools { flex-wrap: wrap; } .docs-tools input { flex-basis: 100%; }

@@ -357,6 +357,10 @@ async function main() {
         [v.PARM1, v.PARM2, v.PARM3].map(str).filter(Boolean).join(' | ') || null];
     }));
 
+  await client.query(`UPDATE documents d SET in_storage = true FROM document_uploads u
+    WHERE u.file_path = d.file_path AND u.file_size IS NOT DISTINCT FROM d.file_size`);
+  await client.query('SELECT link_documents()'); // documents → policies (Revidim number, description, OCR)
+
   // ---- renewals: a later policy of the same customer & sub-type that starts within 60 days of this one's end
   await client.query(`UPDATE policies p SET renewed_by = (
       SELECT n.id FROM policies n WHERE n.lak_num = p.lak_num AND n.subtype = p.subtype AND n.id <> p.id

@@ -3,7 +3,10 @@ import PolicyCheck from './PolicyCheck';
 
 const Fact = ({ k, v }: { k: string; v: React.ReactNode }) => (v == null || v === '' || v === '—' ? null : <div><dt>{k}</dt><dd>{v}</dd></div>);
 
-export function ElementaryCard({ p }: { p: any }) {
+const DocsLink = ({ policyKey, n }: { policyKey: string; n?: number }) => (n ? (
+  <a className="product-docs" href={`#documents:${policyKey}`}>📄 {n === 1 ? 'מסמך אחד' : `${n} מסמכים`}</a>) : null);
+
+export function ElementaryCard({ p, docCount }: { p: any; docCount?: number }) {
   const st = POLICY_STATUS[p.status] ?? POLICY_STATUS.expired;
   const days = p.status === 'active' ? daysUntil(p.end_date) : null;
   return (
@@ -31,11 +34,12 @@ export function ElementaryCard({ p }: { p: any }) {
                 <td>{[e.is_cancellation && 'ביטול', e.is_renewal && 'חידוש', e.is_deleted && 'נמחקה'].filter(Boolean).join(', ') || '—'}</td>
                 <td className="num">{fmtMoney(e.premium)}</td></tr>))}</tbody></table>
         </details>)}
+      <DocsLink policyKey={p.policy_key} n={docCount} />
     </div>
   );
 }
 
-export function LifeCard({ l }: { l: any }) {
+export function LifeCard({ l, docCount }: { l: any; docCount?: number }) {
   const st = POLICY_STATUS[l.status] ?? POLICY_STATUS.unknown;
   const ended = l.status === 'unknown' && l.expected_end_date && l.expected_end_date < new Date().toISOString().slice(0, 10);
   return (
@@ -61,6 +65,7 @@ export function LifeCard({ l }: { l: any }) {
                 <td className="num">{fmtMoney(c.premium)}</td><td className="num">{fmtMoney(c.sum_insured)}</td>
                 <td>{c.duration_years ? `${c.duration_years} שנים` : c.until_age ? `עד גיל ${c.until_age}` : '—'}</td></tr>))}</tbody></table>
         </details>)}
+      <DocsLink policyKey={l.policy_key} n={docCount} />
       <PolicyCheck policyKey={l.policy_key} status={l.status} note={l.check_note} checkedAt={l.checked_at} />
     </div>
   );

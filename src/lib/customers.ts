@@ -117,7 +117,7 @@ export async function getCustomerFull(lak: number) {
               c.sum_insured, c.duration_years, c.until_age, c.status_code
          FROM life_coverages c JOIN life_policies l ON l.id = c.life_policy_id WHERE l.lak_num = $1 ORDER BY c.life_policy_id, c.line_no`, [lak]),
     q(`SELECT d.id, d.rt_num, d.file_key, d.policy_number, d.claim_number, d.description, d.doc_date, d.doc_type, cl.label AS doc_type_label,
-              d.source, d.file_path, d.file_size, d.is_deleted
+              d.source, d.file_path, d.file_size, d.is_deleted, d.policy_key, d.link_source, d.in_storage
        FROM documents d LEFT JOIN code_labels cl ON cl.kind = 51 AND cl.code = d.doc_type
        WHERE d.lak_num = $1 ORDER BY d.doc_date DESC NULLS LAST, d.id DESC`, [lak]),
     q(`SELECT t.*, co.name AS company_name, st.label AS status_label FROM claims t
@@ -144,7 +144,11 @@ export async function getCustomerFull(lak: number) {
     customer,
     policies: policies.map((p) => ({ ...p, endorsements: byPolicy.get(p.id) ?? [] })),
     life_policies: life.map((l) => ({ ...l, coverages: byLife.get(l.id) ?? [] })),
-    documents: documents.map((d) => ({ ...d, url: d.file_path ? `/api/documents/${d.id}` : null })),
+    documents: documents.map((d) => {
+      // on the hosted (encrypted) copy only uploaded files can be opened
+      const notSynced = encryptedDb() && !d.in_storage;
+      return { ...d, url: d.file_path && !notSynced ? `/api/documents/${d.id}` : null, not_synced: !!d.file_path && notSynced };
+    }),
     claims, notes, communications: comms, contacts, recent_activity: activity,
   };
 }

@@ -221,8 +221,13 @@ CREATE TABLE IF NOT EXISTS documents (
   file_size     bigint,
   is_deleted    boolean NOT NULL DEFAULT false,
   raw           jsonb
+,
+  policy_key    text,                             -- linked policy (policies / life_policies .policy_key)
+  link_source   text,                             -- revidim | description | ocr
+  in_storage    boolean NOT NULL DEFAULT false    -- an encrypted copy is in file storage (see document_uploads)
 );
 CREATE INDEX IF NOT EXISTS documents_lak_idx ON documents(lak_num);
+CREATE INDEX IF NOT EXISTS documents_policy_idx ON documents(policy_key);
 
 -- ---------- claims (tviot) ----------
 CREATE TABLE IF NOT EXISTS claims (
@@ -382,4 +387,76 @@ CREATE TABLE IF NOT EXISTS code_labels (
   code  int NOT NULL,
   label text NOT NULL,
   PRIMARY KEY (kind, code)
+);
+
+
+-- ---------- OCR results (kept across re-imports, keyed by the scan's path) ----------
+CREATE TABLE IF NOT EXISTS document_ocr (
+  file_path  text PRIMARY KEY,
+  file_size  bigint,
+  pages      int,
+  compact    text,          -- OCR text with whitespace and - / removed
+  numbers    text[],        -- whole numbers found in the text (digit groups joined, leading zeros removed)
+  text       text,          -- OCR text (local only; never pushed to the cloud)
+  ran_at     timestamptz NOT NULL DEFAULT now()
+);
+
+-- ---------- link documents to policies ----------
+-- 1. the policy number Revidim stored on the document (format-normalized, same customer)
+-- 2. a policy number written in the description
+-- 3. a policy number found in the scan text (OCR), only when exactly one of the customer's policies matches
+CREATE OR REPLACE FUNCTION link_documents() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  DROP TABLE IF EXISTS _pol;
+  CREATE TEMP TABLE _pol AS
+    SELECT lak_num, policy_key, policy_number, ltrim(regexp_replace(policy_number, '\D', '', 'g'), '0') AS n, coalesce(end_date, start_date) AS d,
+           start_date AS s, end_date AS e
+      FROM policies WHERE status <> 'deleted' AND policy_number IS NOT NULL
+    UNION ALL
+    SELECT lak_num, policy_key, policy_number, ltrim(regexp_replace(policy_number, '\D', '', 'g'), '0'), start_date, start_date,
+           coalesce(expected_end_date, CASE WHEN status = 'inactive' THEN start_date END)
+      FROM life_policies WHERE policy_number IS NOT NULL;
+  DELETE FROM _pol WHERE length(n) < 3;
+  CREATE INDEX ON _pol(lak_num);
+
+  UPDATE documents SET policy_key = NULL, link_source = NULL;
+
+  UPDATE documents d SET policy_key = m.policy_key, link_source = 'revidim' FROM (
+    SELECT DISTINCT ON (d.id) d.id, p.policy_key FROM documents d
+      JOIN _pol p ON p.lak_num = d.lak_num
+     WHERE d.policy_number ~ '\d'
+       AND (p.n = ltrim(regexp_replace(d.policy_number, '\D', '', 'g'), '0')
+            OR (length(p.n) >= 6 AND length(ltrim(regexp_replace(d.policy_number, '\D', '', 'g'), '0')) >= 6
+                AND (p.n LIKE ltrim(regexp_replace(d.policy_number, '\D', '', 'g'), '0') || '%'
+                     OR ltrim(regexp_replace(d.policy_number, '\D', '', 'g'), '0') LIKE p.n || '%')))
+     ORDER BY d.id, (p.n = ltrim(regexp_replace(d.policy_number, '\D', '', 'g'), '0')) DESC, abs(coalesce(p.d - d.doc_date, 99999))) m
+  WHERE d.id = m.id;
+
+  UPDATE documents d SET policy_key = m.policy_key, link_source = 'description' FROM (
+    SELECT d.id, min(p.policy_key) policy_key FROM documents d JOIN _pol p ON p.lak_num = d.lak_num
+     WHERE d.policy_key IS NULL AND length(p.n) >= 6 AND strpos(regexp_replace(coalesce(d.description, ''), '[\s/-]', '', 'g'), p.n) > 0
+     GROUP BY d.id HAVING count(DISTINCT p.policy_key) = 1) m
+  WHERE d.id = m.id;
+
+  -- OCR: exact whole-number match; if several of the customer's policies appear, take the one in force on the doc date
+  UPDATE documents d SET policy_key = m.policy_key, link_source = 'ocr' FROM (
+    SELECT id, policy_key FROM (
+      SELECT d.id, p.policy_key, count(*) OVER (PARTITION BY d.id) cands,
+             count(*) FILTER (WHERE d.doc_date BETWEEN p.s - 30 AND coalesce(p.e, p.s + 36500)) OVER (PARTITION BY d.id) covering,
+             (d.doc_date BETWEEN p.s - 30 AND coalesce(p.e, p.s + 36500)) covers
+        FROM documents d
+        JOIN document_ocr o ON o.file_path = d.file_path
+        JOIN (SELECT DISTINCT ON (lak_num, n) lak_num, n, policy_key, s, e FROM _pol ORDER BY lak_num, n, d DESC NULLS LAST) p
+          ON p.lak_num = d.lak_num AND length(p.n) >= 6 AND p.n = ANY(o.numbers)
+       WHERE d.policy_key IS NULL) z
+     WHERE cands = 1 OR (covering = 1 AND covers)) m
+  WHERE d.id = m.id;
+END $$;
+
+-- ---------- encrypted uploads to file storage (kept across re-imports, keyed by the scan's path) ----------
+CREATE TABLE IF NOT EXISTS document_uploads (
+  file_path   text PRIMARY KEY,
+  file_size   bigint,
+  object_key  text NOT NULL,
+  uploaded_at timestamptz NOT NULL DEFAULT now()
 );

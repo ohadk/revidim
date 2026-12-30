@@ -54,7 +54,7 @@ export async function claimRows(f: CustomerFilters) {
 export async function documentRows(f: CustomerFilters, baseUrl = '') {
   const { sql, params } = buildWhere(f);
   return q(`SELECT d.id AS document_id, d.lak_num AS customer_number, c.full_name AS customer_name, d.doc_date, d.description,
-      d.policy_number, d.claim_number, d.doc_type, d.file_path AS source_file,
+      d.policy_number, d.policy_key AS linked_policy_key, d.link_source, d.claim_number, d.doc_type, d.file_path AS source_file,
       CASE WHEN d.file_path IS NOT NULL THEN '${baseUrl}/api/documents/' || d.id END AS url
     FROM documents d JOIN customers c ON c.lak_num=d.lak_num ${sql} ${sql ? 'AND' : 'WHERE'} NOT d.is_deleted
     ORDER BY d.lak_num, d.doc_date`, params);

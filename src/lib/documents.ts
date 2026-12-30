@@ -12,11 +12,12 @@ export function sourcePath(relPath: string) {
   return p;
 }
 
-/** Convert a (multi-page) TIFF to PDF, cached on disk by document id. Converts on demand only. */
-export async function tiffToPdf(docId: number, relPath: string): Promise<Buffer> {
+/** Convert a (multi-page) TIFF to PDF. `input` is a path relative to REVIDIM_ROOT or the file's bytes.
+ *  Cached on disk by document id unless `cache` is false (the hosted copy never writes decrypted files to disk). */
+export async function tiffToPdf(docId: number, input: string | Buffer, cache = true): Promise<Buffer> {
   const cached = join(CACHE, `${docId}.pdf`);
-  if (existsSync(cached)) return readFileSync(cached);
-  const src = sourcePath(relPath);
+  if (cache && existsSync(cached)) return readFileSync(cached);
+  const src = typeof input === 'string' ? sourcePath(input) : input;
   const meta = await sharp(src, { failOn: 'none' }).metadata();
   const pages = meta.pages ?? 1;
   const pdf = await PDFDocument.create();
@@ -32,8 +33,7 @@ export async function tiffToPdf(docId: number, relPath: string): Promise<Buffer>
     pdf.addPage([w, h]).drawImage(embedded, { x: 0, y: 0, width: w, height: h });
   }
   const out = Buffer.from(await pdf.save());
-  mkdirSync(CACHE, { recursive: true });
-  writeFileSync(cached, out);
+  if (cache) { mkdirSync(CACHE, { recursive: true }); writeFileSync(cached, out); }
   return out;
 }
 

@@ -8,3 +8,4 @@ exports/
 *.tsbuildinfo
 *.pem
 .DS_Store
+.tessdata

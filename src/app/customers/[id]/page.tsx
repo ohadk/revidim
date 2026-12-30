@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getCustomerFull } from '../../../lib/customers';
-import { CUSTOMER_STATUS, STATUS_REASON, PRODUCT_TYPES, fmtDate, initials, type ProductType } from '../../../lib/labels';
+import { CUSTOMER_STATUS, STATUS_REASON, PRODUCT_TYPES, fmtDate, initials, subtypeLabel, type ProductType } from '../../../lib/labels';
 import Tabs from '../../../components/Tabs';
 import DocViewer from '../../../components/DocViewer';
 import { ElementaryCard, LifeCard } from '../../../components/ProductCards';
@@ -24,6 +24,12 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   const st = CUSTOMER_STATUS[c.status] ?? CUSTOMER_STATUS.inactive;
   const docs = documents.filter((d: any) => !d.is_deleted);
   const live = policies.filter((p: any) => p.status !== 'deleted');
+  const docCounts: Record<string, number> = {};
+  for (const d of docs) if (d.policy_key) docCounts[d.policy_key] = (docCounts[d.policy_key] ?? 0) + 1;
+  // label of every policy, for the documents tab
+  const policyLabels: Record<string, string> = {};
+  for (const p of live) policyLabels[p.policy_key] = `${subtypeLabel(p.subtype, p.product_type)} · ${p.company_name ?? ''} · ${p.policy_number}${p.end_date ? ` (עד ${fmtDate(p.end_date)})` : ''}`;
+  for (const l of life_policies) policyLabels[l.policy_key] = `${subtypeLabel(l.subtype, l.product_type)} · ${l.company_name ?? ''} · ${l.policy_number}`;
   const today = new Date().toISOString().slice(0, 10);
   const unknownOpen = life_policies.filter((l: any) => l.status === 'unknown' && (!l.expected_end_date || l.expected_end_date >= today));
 
@@ -47,7 +53,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         const cur = [...elem.filter((p: any) => isCurrent(p.status)), ...life.filter((l: any) => isCurrent(l.status, l.expected_end_date))];
         const past = [...elem.filter((p: any) => !isCurrent(p.status)), ...life.filter((l: any) => !isCurrent(l.status, l.expected_end_date))];
         if (!cur.length && !past.length) return null;
-        const card = (x: any) => ('policy_key' in x && x.policy_key.startsWith('L:') ? <LifeCard key={x.policy_key} l={x} /> : <ElementaryCard key={x.policy_key} p={x} />);
+        const card = (x: any) => ('policy_key' in x && x.policy_key.startsWith('L:') ? <LifeCard key={x.policy_key} l={x} docCount={docCounts[x.policy_key]} /> : <ElementaryCard key={x.policy_key} p={x} docCount={docCounts[x.policy_key]} />);
         return (
           <section key={t} className={`type-section t-${t}`}>
             <div className="type-title"><span className="typedot" /><h2>{PRODUCT_TYPES[t].he}</h2>
@@ -127,7 +133,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
 
       <Tabs tabs={[
         { id: 'overview', label: 'מוצרים', count: live.length + life_policies.length, content: productsPanel(true) },
-        { id: 'documents', label: 'מסמכים', count: docs.length, content: <DocViewer docs={docs} /> },
+        { id: 'documents', label: 'מסמכים', count: docs.length, content: <DocViewer docs={docs} policyLabels={policyLabels} /> },
         { id: 'claims', label: 'תביעות', count: claims.length, content: claims.length ? (
           <div className="card table-wrap"><table>
             <thead><tr><th>תביעה</th><th>חברה</th><th>פוליסה</th><th>אירוע</th><th>נפתחה</th><th>סטטוס</th><th className="num">סכום</th><th>מוסך / שמאי</th><th>פרטים</th></tr></thead>
