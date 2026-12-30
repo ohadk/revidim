@@ -100,10 +100,42 @@ Auth: `Authorization: Bearer $API_TOKEN`, or HTTP Basic with the UI credentials.
 
 ## Hosted copy (Vercel + Neon) with encryption
 
-- `npm run push:cloud` copies the local DB to the cloud DB (`NEON_DATABASE_URL_UNPOOLED`) with every personal field encrypted
-  (AES-256-GCM, key from `DATA_KEY`; see `src/lib/crypto.ts`). Policy checks made in the hosted app are kept.
-- Search on the encrypted DB uses `search_index` (HMAC fingerprints of name words and prefixes, ID, phones, car numbers, email).
-  Full ID/phone numbers match exactly; partial numbers don't.
-- Vercel env: `DATABASE_URL` (Neon), `DATA_KEY` (sensitive), `ENCRYPTED_DB=1`, `APP_USER`, `APP_PASSWORD`, `API_TOKEN`, `CACHE_DIR=/tmp/revidim-cache`.
-- **Keep `DATA_KEY` safe:** without it the cloud data cannot be read; if it leaks, rotate it and re-run `push:cloud`.
-- Document scans are not uploaded yet; the viewer shows "file not available".
+- Every personal field in the cloud DB is encrypted (AES-256-GCM, key from `DATA_KEY`; see `src/lib/crypto.ts`).
+  Search uses `search_index` (HMAC fingerprints of name words and prefixes, ID, phones, car numbers, email): full ID/phone
+  numbers match exactly; partial numbers don't.
+- Scans are stored in Backblaze B2 (`S3_*`), each encrypted with its own key (`src/lib/filestore.ts`), under opaque names.
+- Vercel env: `DATABASE_URL` (Neon), `DATA_KEY`, `ENCRYPTED_DB=1`, `APP_USER`, `APP_PASSWORD`, `API_TOKEN`, `AGENT_TOKEN`,
+  `CACHE_DIR=/tmp/revidim-cache`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (keys: sensitive).
+- **Keep `DATA_KEY` safe:** without it the cloud data and files cannot be read.
+
+### Sync: agency PC → cloud (one way)
+
+The agency PC runs **Revidim Sync** (`agent/`), a Windows app that starts with Windows (a scheduled task as SYSTEM) and every 5 minutes:
+
+1. asks the cloud for its fingerprints (`GET /api/agent/state`),
+2. re-reads Revidim into a local database (PGlite) only if a file in `rtwinba\db1` changed (name / size / time),
+3. builds one *bundle* per customer (customer + policies + documents + notes + … — `scripts/lib/bundles.ts`), fingerprints it
+   (HMAC-SHA256 of canonical JSON, keyed with `DATA_KEY`) and sends **only the bundles whose fingerprint differs**, encrypted on the PC
+   (`POST /api/agent/push`, ≤3 MB per request; the cloud replaces that customer's Revidim rows — `src/lib/agent-apply.ts`),
+4. uploads scans not yet in storage (encrypted on the PC), a few minutes per cycle.
+
+Kept by the cloud across syncs: policy checks, notes / documents added in the web app (`origin = 'cloud'`), OCR links (`doc_links`)
+and upload records (`doc_storage`), both by the document's stable `doc_ref`.
+
+**Cloud → Revidim is never automatic.** Changes made on the site (note, document, contact-details change) become cards on
+**עדכונים לרבידים** (`/tasks`, `agency_tasks`, payload encrypted); the agency enters them in Revidim and marks *done* or *skip*.
+
+Commands (on the Mac):
+
+| | |
+|---|---|
+| `npm run push:cloud` | Mac → cloud with the same fingerprints (first load: `-- --rebuild`). Once the agency PC is connected it sends only OCR links, upload records and policy checks (`--force-data` overrides). |
+| `npm run agent:code` | asks for a password, writes `agent/out/revidim-sync-connection.revidim` (cloud URL + keys, scrypt + AES-GCM). Send the file and the password separately. |
+| `npm run agent:build` | builds `agent/out/RevidimSync-Setup-<version>.exe` (Node runtime + agent + NSIS; version = `VERSION` in `agent/src/sync.ts`). Needs `brew install makensis`. |
+| `npm run agent:publish` | uploads the installer + `latest.json` to storage; the site's **סנכרון** page shows a download button (signed-in users, 5-minute signed link). |
+| `npm run agent:dev` | runs the agent on the Mac (data in `~/.revidim-sync`, status on http://127.0.0.1:4310). |
+
+On the PC: install, then on http://127.0.0.1:4310 choose the Revidim folder (the one with `rtwinba` and `rtpic`), load the
+connection file and type its password. Keys are protected with Windows DPAPI (SYSTEM); the data folder
+`%ProgramData%\RevidimSync` is readable by SYSTEM and Administrators only. The installer is not code-signed yet, so Windows
+SmartScreen asks once ("More info" → "Run anyway").

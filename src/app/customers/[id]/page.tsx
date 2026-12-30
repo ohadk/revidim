@@ -5,6 +5,8 @@ import { CUSTOMER_STATUS, STATUS_REASON, PRODUCT_TYPES, fmtDate, initials, subty
 import Tabs from '../../../components/Tabs';
 import DocViewer from '../../../components/DocViewer';
 import { ElementaryCard, LifeCard } from '../../../components/ProductCards';
+import CloudActions from '../../../components/CloudActions';
+import { q } from '../../../lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +33,8 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   for (const p of live) policyLabels[p.policy_key] = `${subtypeLabel(p.subtype, p.product_type)} · ${p.company_name ?? ''} · ${p.policy_number}${p.end_date ? ` (עד ${fmtDate(p.end_date)})` : ''}`;
   for (const l of life_policies) policyLabels[l.policy_key] = `${subtypeLabel(l.subtype, l.product_type)} · ${l.company_name ?? ''} · ${l.policy_number}`;
   const today = new Date().toISOString().slice(0, 10);
+  const [{ n: openTasks }] = await q<{ n: number }>(`SELECT count(*)::int n FROM agency_tasks WHERE lak_num = $1 AND status = 'open'`, [c.lak_num]);
+  const policyOptions = [...live.filter((p: any) => p.status === 'active'), ...life_policies].map((p: any) => ({ key: p.policy_key, number: p.policy_number, label: policyLabels[p.policy_key] }));
   const unknownOpen = life_policies.filter((l: any) => l.status === 'unknown' && (!l.expected_end_date || l.expected_end_date >= today));
 
   const phones = ([['נייד', c.phone_mobile], ['נייד 2', c.phone_mobile2], ['נייד 3', c.phone_mobile3], ['בית', c.phone_home], ['בית 2', c.phone_home2],
@@ -75,7 +79,8 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         <div><div className="text">{n.text}</div>
           <div className="meta">{n.user_name && <span>👤 {n.user_name}</span>}{n.kind_label && <span>{n.kind_label}</span>}
             {n.status_label && <span>{n.status_label}</span>}{n.policy_number && <span>פוליסה <span className="ltr">{n.policy_number}</span></span>}
-            {n.is_done && <span>✓ טופל</span>}</div></div></li>))}</ul>
+            {n.is_done && <span>✓ טופל</span>}
+            {n.origin === 'cloud' && <span className="pill tone-blue">נוסף באתר{n.created_by ? ` ע"י ${n.created_by}` : ''}</span>}</div></div></li>))}</ul>
   ) : <div className="empty-state">אין הערות</div>;
 
   return (
@@ -124,6 +129,10 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           <div><b>{notes.length}</b><span>הערות</span></div>
         </div>
       </div>
+
+      <CloudActions lak={c.lak_num} openTasks={openTasks} policies={policyOptions}
+        customer={{ phone_mobile: c.phone_mobile, phone_mobile2: c.phone_mobile2, phone_home: c.phone_home, phone_work: c.phone_work,
+          email: c.email, address: c.address, city: c.city, zip: c.zip }} />
 
       {unknownOpen.length > 0 && (
         <div className="alert" style={{ marginTop: 14 }}>

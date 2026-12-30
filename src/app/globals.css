@@ -325,3 +325,25 @@ code { font-size: 12.5px; background: var(--surface-3); padding: 1px 5px; border
 .sync-sources { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 14px; }
 .sync-sources li { display: flex; justify-content: space-between; border-bottom: 1px dashed var(--border); padding: 4px 0; }
 .sync-sub { font-size: 14px; margin: 20px 0 4px; }
+
+/* ---------- web-app changes → cards for the agency ---------- */
+.cloud-actions { margin-top: 14px; display: grid; gap: 10px; }
+.btn.ghost.on { background: var(--accent-soft); }
+.cloud-form label { display: grid; gap: 4px; font-weight: 500; margin-top: 10px; }
+.cloud-form input, .cloud-form textarea, .cloud-form select, .task-note {
+  font: inherit; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, #fff); color: inherit; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 14px; }
+.form-err { color: #b42318; margin-top: 8px; }
+.task-list { display: grid; gap: 14px; max-width: 920px; }
+.task { padding: 16px 18px; border-inline-start: 4px solid var(--accent); }
+.task-done, .task-skipped { border-inline-start-color: var(--border); opacity: .85; }
+.task-head { display: flex; gap: 12px; align-items: flex-start; }
+.task-ico { font-size: 22px; line-height: 1; }
+.task-todo { margin: 10px 0 0; padding: 8px 12px; background: var(--accent-soft); border-radius: 8px; font-size: 14px; }
+.task-body { margin-top: 12px; }
+.task-quote { white-space: pre-wrap; padding: 10px 14px; border-radius: 8px; background: rgba(127,127,127,.08); margin-bottom: 6px; }
+.task-file { font-weight: 500; }
+.task-table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.task-table th, .task-table td { text-align: start; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.task-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.task-note { flex: 1; min-width: 180px; }

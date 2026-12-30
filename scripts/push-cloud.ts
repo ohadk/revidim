@@ -1,44 +1,29 @@
-// Copies the local (plain) database to the hosted database with every personal field encrypted.
+// Sends the local (plain) database to the hosted database, encrypted — the same way the agency PC's sync agent does,
+// plus the Mac-only extras (OCR links, uploaded-file records, policy checks).
 //
-//   npm run push:cloud            uses NEON_DATABASE_URL_UNPOOLED (or CLOUD_DATABASE_URL) from .env.local
+//   npm run push:cloud               only customers whose fingerprint changed
+//   (once the agency PC's agent has connected, only OCR links / uploads / policy checks are sent: --force-data overrides)
+//   npm run push:cloud -- --rebuild  first time / schema change: recreate the data tables (refused if the web app
+//                                    already holds its own notes, documents or agency cards; add --force to override)
 //
-// - Data tables in the cloud DB are rebuilt from the local DB; policy_checks made in the hosted app are KEPT
-//   (local checks are added only where the cloud has none).
-// - Encryption: AES-256-GCM with DATA_KEY (see src/lib/crypto.ts). The key is never written to the database.
-// - search_index holds keyed fingerprints (HMAC) of names / ID / phones / car numbers / email so search still works.
+// Target: CLOUD_DATABASE_URL or NEON_DATABASE_URL_UNPOOLED from .env.local. Encryption: AES-256-GCM with DATA_KEY
+// (src/lib/crypto.ts); the key is never written to the database.
 import { config } from 'dotenv';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 config({ path: '.env.local' });
-pg.types.setTypeParser(1082, (v) => v); // dates as 'YYYY-MM-DD'
-pg.types.setTypeParser(1700, (v) => v); // numeric as exact string
-pg.types.setTypeParser(20, (v) => v);   // bigint as string
-const { encrypt, encryptJson, indexTokens } = await import('../src/lib/crypto.ts');
+const { usePgTextTypes } = await import('./lib/dbtypes.ts');
+usePgTextTypes();
+const { buildBundles, bundleHash, encryptBundle, lookupTables, docRef, ENC, buildOrphans, orphansHash, encryptOrphans } = await import('./lib/bundles.ts');
+const { applyBundles, applyOrphans, applyLookups, removeCustomers, recordStored, replaceDocLinks, agentState, storedPage } =
+  await import('../src/lib/agent-apply.ts');
+const { encrypt } = await import('../src/lib/crypto.ts');
 
 const target = process.env.CLOUD_DATABASE_URL ?? process.env.NEON_DATABASE_URL_UNPOOLED;
 if (!target) throw new Error('set NEON_DATABASE_URL_UNPOOLED (or CLOUD_DATABASE_URL) in .env.local');
 if (!process.env.DATA_KEY) throw new Error('set DATA_KEY in .env.local');
-
-// table → [encrypted text columns, encrypted json columns]
-const ENC: Record<string, [string[], string[]]> = {
-  customers: [['id_number', 'first_name', 'last_name', 'full_name', 'birth_date', 'profession', 'address', 'zip', 'mail_name',
-    'mail_address', 'mail_zip', 'phone_home', 'phone_home2', 'phone_work', 'phone_work2', 'phone_mobile', 'phone_mobile2',
-    'phone_mobile3', 'fax', 'email', 'website', 'workplace', 'work_address', 'remarks'],
-    ['spouse', 'children', 'bank_accounts', 'driving_license', 'raw']],
-  policies: [['car_number', 'insured_name', 'insured_id_number', 'insured_address'], []],
-  policy_endorsements: [[], ['raw']],
-  life_coverages: [[], ['raw']],
-  claims: [['car_number', 'place', 'name', 'description'], ['raw']],
-  communications: [['subject', 'sender', 'recipient', 'attachment', 'body', 'remarks'], ['raw']],
-  contacts: [['name', 'phone_home', 'phone_work', 'phone_mobile', 'phone_mobile2', 'fax', 'email', 'address', 'remarks'], ['raw']],
-  documents: [['file_key', 'description', 'file_path'], ['raw']],
-  notes: [['text'], ['raw']],
-  activity_log: [['params'], []],
-};
-// copied in this order (FK-safe); tables not in ENC are copied as-is
-const TABLES = ['code_labels', 'companies', 'products', 'life_products', 'agents', 'employers', 'customers', 'policies',
-  'policy_endorsements', 'life_policies', 'life_coverages', 'documents', 'claims', 'notes', 'communications', 'contacts',
-  'activity_log', 'import_runs'];
+const args = process.argv.slice(2);
+const rebuild = args.includes('--rebuild'), force = args.includes('--force'), forceData = args.includes('--force-data');
 
 const src = new pg.Client({ connectionString: process.env.DATABASE_URL });
 const local = /@(127\.0\.0\.1|localhost)[:/]/.test(target);
@@ -46,93 +31,99 @@ const dst = new pg.Client({ connectionString: target, ssl: local ? false : { rej
 await src.connect();
 await dst.connect();
 const t0 = Date.now();
+const log = (s: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s] ${s}`);
 
-// ---- schema (same as local), then personal columns become text so they can hold ciphertext
-await dst.query(`DROP TABLE IF EXISTS code_labels, companies, products, life_products, agents, employers, customers, policies,
-  policy_endorsements, life_coverages, life_policies, documents, claims, notes, communications, contacts, activity_log,
-  search_index, import_runs CASCADE`);
+const DATA_TABLES = ['code_labels', 'companies', 'products', 'life_products', 'agents', 'employers', 'customers', 'policies',
+  'policy_endorsements', 'life_policies', 'life_coverages', 'documents', 'claims', 'notes', 'communications', 'contacts',
+  'activity_log', 'search_index', 'import_runs', 'agent_sync_state', 'agent_lookup_state', 'doc_links'];
+
+if (rebuild) {
+  const has = async (sql: string) => { try { return (await dst.query(sql)).rows[0].n > 0; } catch { return false; } };
+  const cloudOwned = await has(`SELECT count(*)::int n FROM agency_tasks`) || await has(`SELECT count(*)::int n FROM notes WHERE origin = 'cloud'`)
+    || await has(`SELECT count(*)::int n FROM documents WHERE origin = 'cloud'`);
+  if (cloudOwned && !force) throw new Error('the hosted DB holds notes/documents/cards made in the web app — refusing --rebuild (use --force only after exporting them)');
+  log('rebuilding data tables (policy checks, agency cards and uploaded-file records are kept)');
+  await dst.query(`DROP TABLE IF EXISTS ${DATA_TABLES.join(', ')} CASCADE`);
+}
+// schema: CREATE ... IF NOT EXISTS (+ cloud specifics: personal columns hold ciphertext, no plaintext search indexes)
 await dst.query(readFileSync('db/schema.sql', 'utf8'));
 await dst.query(`DROP INDEX IF EXISTS customers_name_trgm; DROP INDEX IF EXISTS customers_idnum_idx;`);
-for (const [t, [cols, jcols]] of Object.entries(ENC)) {
-  for (const c of [...cols, ...jcols]) await dst.query(`ALTER TABLE ${t} ALTER COLUMN ${c} TYPE text USING ${c}::text`);
-}
-await dst.query(`CREATE TABLE search_index (lak_num int NOT NULL, token text NOT NULL);
-  CREATE INDEX search_index_token_idx ON search_index(token);`);
+const types = new Map((await dst.query(`SELECT table_name || '.' || column_name k, data_type FROM information_schema.columns
+  WHERE table_schema = current_schema()`)).rows.map((r) => [r.k, r.data_type]));
+for (const [t, [cols, jcols]] of Object.entries(ENC)) for (const c of [...cols, ...jcols])
+  if (types.get(`${t}.${c}`) && types.get(`${t}.${c}`) !== 'text') await dst.query(`ALTER TABLE ${t} ALTER COLUMN ${c} TYPE text USING ${c}::text`);
+await dst.query(`CREATE TABLE IF NOT EXISTS search_index (lak_num int NOT NULL, token text NOT NULL);
+  CREATE INDEX IF NOT EXISTS search_index_token_idx ON search_index(token);
+  CREATE INDEX IF NOT EXISTS search_index_lak_idx ON search_index(lak_num);`);
 
-// ---- copy
-const jsonCols = new Map<string, Set<string>>(); // jsonb columns that are NOT encrypted need JSON.stringify
-for (const r of (await src.query(`SELECT table_name, column_name FROM information_schema.columns
-    WHERE table_schema='public' AND data_type IN ('jsonb','json')`)).rows) {
-  if (!jsonCols.has(r.table_name)) jsonCols.set(r.table_name, new Set());
-  jsonCols.get(r.table_name)!.add(r.column_name);
-}
+const state = await agentState(dst);
+// Once the agency PC's agent is syncing, its data is newer than this Mac's copy: send only the Mac-only extras.
+const agentLive = !forceData && !rebuild && (await dst.query(`SELECT count(*)::int n FROM agent_heartbeat WHERE agent <> 'mac'`)).rows[0].n > 0;
+if (agentLive) log('the agency PC agent is connected: customer data is left to it (OCR links, uploads and policy checks only; --force-data overrides)');
 
-async function insert(table: string, cols: string[], rows: unknown[][]) {
-  const per = Math.max(1, Math.floor(60000 / cols.length));
-  const chunk = Math.min(per, 1000);
-  for (let i = 0; i < rows.length; i += chunk) {
-    const part = rows.slice(i, i + chunk);
-    const params: unknown[] = [];
-    const values = part.map((r) => '(' + r.map((v) => { params.push(v); return '$' + params.length; }).join(',') + ')').join(',');
-    await dst.query(`INSERT INTO ${table} (${cols.map((c) => `"${c}"`).join(',')}) VALUES ${values}`, params);
-  }
-}
+if (!agentLive) {
+// ---- lookup tables
+const lookups = await lookupTables(src);
+const changedLookups = Object.fromEntries(Object.entries(lookups).filter(([t, v]) => state.lookups[t] !== v.hash));
+await applyLookups(dst, changedLookups);
+log(`lookup tables: ${Object.keys(changedLookups).length} changed`);
 
-const counts: Record<string, number> = {};
-for (const t of TABLES) {
-  const res = await src.query(`SELECT * FROM ${t}`);
-  const cols = res.fields.map((f) => f.name);
-  const [enc, jenc] = ENC[t] ?? [[], []];
-  const encSet = new Set(enc), jencSet = new Set(jenc), plainJson = jsonCols.get(t) ?? new Set();
-  const rows = res.rows.map((r) => cols.map((c) => {
-    const v = r[c];
-    if (encSet.has(c)) return encrypt(v);
-    if (jencSet.has(c)) return encryptJson(v);
-    if (plainJson.has(c) && v != null) return JSON.stringify(v);
-    return v;
-  }));
-  await insert(t, cols, rows);
-  counts[t] = rows.length;
-  process.stdout.write(`  ${t}: ${rows.length}\n`);
+// ---- customers
+const bundles = await buildBundles(src);
+const changed = [...bundles.values()].map((b) => ({ b, hash: bundleHash(b) })).filter(({ b, hash }) => state.customers[b.lak_num] !== hash);
+const removed = Object.keys(state.customers).map(Number).filter((k) => !bundles.has(k));
+log(`customers: ${bundles.size} local, ${changed.length} changed, ${removed.length} removed`);
+for (let i = 0; i < changed.length; i += 250) {
+  await applyBundles(dst, changed.slice(i, i + 250).map(({ b, hash }) => ({ ...encryptBundle(b), hash })));
+  process.stdout.write(`\r  ${Math.min(i + 250, changed.length)}/${changed.length}`);
+}
+if (changed.length) process.stdout.write('\n');
+await removeCustomers(dst, removed);
+{ // rows without a customer — after the customers, so "no existing customer" is evaluated on the new set
+  const o = await buildOrphans(src);
+  const hash = orphansHash(o);
+  if (state.lookups.orphans !== hash || removed.length) await applyOrphans(dst, { ...encryptOrphans(o), hash });
+  log(`unassigned rows: ${Object.values(o).reduce((n, r) => n + r.length, 0)} (${state.lookups.orphans === hash ? 'unchanged' : 'sent'})`);
+}
 }
 
-// ---- search index (from the plain local data)
+// ---- uploaded files (document_uploads, by doc_ref) and OCR links
 {
-  const tokens: [number, string][] = [];
-  const cust = await src.query(`SELECT lak_num, full_name, first_name, last_name, mail_name, email, id_number, phone_home, phone_home2,
-      phone_work, phone_work2, phone_mobile, phone_mobile2, phone_mobile3, fax FROM customers`);
-  for (const c of cust.rows) {
-    for (const tk of indexTokens([c.full_name, c.first_name, c.last_name, c.mail_name],
-      [c.id_number, c.phone_home, c.phone_home2, c.phone_work, c.phone_work2, c.phone_mobile, c.phone_mobile2, c.phone_mobile3, c.fax], c.email))
-      tokens.push([c.lak_num, tk]);
+  const cloud = new Map<string, number | null>();
+  for (let after = ''; ;) {
+    const page = await storedPage(dst, after);
+    for (const [r, s] of page) cloud.set(r, s);
+    if (page.length < 20000) break;
+    after = page[page.length - 1][0];
   }
-  const pol = await src.query(`SELECT lak_num, insured_name, insured_id_number, car_number FROM policies WHERE lak_num IS NOT NULL`);
-  for (const p of pol.rows) for (const tk of indexTokens([p.insured_name], [p.insured_id_number, p.car_number])) tokens.push([p.lak_num, tk]);
-  const con = await src.query(`SELECT lak_num, name, phone_home, phone_work, phone_mobile, phone_mobile2, email FROM contacts WHERE lak_num IS NOT NULL`);
-  for (const c of con.rows) for (const tk of indexTokens([c.name], [c.phone_home, c.phone_work, c.phone_mobile, c.phone_mobile2], c.email)) tokens.push([c.lak_num, tk]);
-  const uniq = [...new Map(tokens.map((x) => [x[0] + ':' + x[1], x])).values()];
-  await insert('search_index', ['lak_num', 'token'], uniq);
-  counts.search_index = uniq.length;
-  console.log(`  search_index: ${uniq.length}`);
+  const { rows } = await src.query(`SELECT d.lak_num, d.rt_num, d.file_key, d.doc_date, u.file_size FROM documents d
+    JOIN document_uploads u ON u.file_path = d.file_path AND u.file_size IS NOT DISTINCT FROM d.file_size`);
+  const items = rows.map((r) => ({ doc_ref: docRef(r), file_size: r.file_size == null ? null : Number(r.file_size) }))
+    .filter((i) => !cloud.has(i.doc_ref) || cloud.get(i.doc_ref) !== i.file_size);
+  for (let i = 0; i < items.length; i += 5000) await recordStored(dst, items.slice(i, i + 5000));
+  log(`uploaded files: ${rows.length} local, ${items.length} new to the cloud`);
+
+  const links = (await src.query(`SELECT lak_num, rt_num, file_key, doc_date, policy_key FROM documents WHERE link_source = 'ocr'`)).rows
+    .map((r) => ({ doc_ref: docRef(r), policy_key: r.policy_key }));
+  await replaceDocLinks(dst, links);
+  log(`OCR links: ${links.length}`);
 }
 
 // ---- policy checks: keep the cloud's, add local ones the cloud doesn't have
-{
-  const local = await src.query(`SELECT policy_key, verdict, note, checked_by, checked_at FROM policy_checks`);
-  for (const r of local.rows) {
-    await dst.query(`INSERT INTO policy_checks (policy_key, verdict, note, checked_by, checked_at) VALUES ($1,$2,$3,$4,$5)
-      ON CONFLICT (policy_key) DO NOTHING`, [r.policy_key, r.verdict, encrypt(r.note), r.checked_by, r.checked_at]);
-  }
-}
-
-// ---- sequences, statuses, stats
-for (const r of (await dst.query(`SELECT table_name, column_name, pg_get_serial_sequence(table_name, column_name) seq
-    FROM information_schema.columns WHERE table_schema='public' AND column_default LIKE 'nextval%'`)).rows) {
-  if (r.seq) await dst.query(`SELECT setval('${r.seq}', coalesce((SELECT max(${r.column_name}) FROM ${r.table_name}), 0) + 1, false)`);
+for (const r of (await src.query(`SELECT policy_key, verdict, note, checked_by, checked_at FROM policy_checks`)).rows) {
+  await dst.query(`INSERT INTO policy_checks (policy_key, verdict, note, checked_by, checked_at) VALUES ($1,$2,$3,$4,$5)
+    ON CONFLICT (policy_key) DO NOTHING`, [r.policy_key, r.verdict, encrypt(r.note), r.checked_by, r.checked_at]);
 }
 await dst.query(`SELECT refresh_customer_status(NULL)`);
+
+// ---- last import run (shown on the sync page)
+{
+  const { rows } = await src.query(`SELECT started_at, finished_at, stats FROM import_runs ORDER BY id DESC LIMIT 1`);
+  if (rows[0]) await dst.query(`INSERT INTO import_runs (started_at, finished_at, stats) VALUES ($1, $2, $3)`,
+    [rows[0].started_at, rows[0].finished_at, JSON.stringify(rows[0].stats)]);
+}
 await dst.query('ANALYZE');
 const size = (await dst.query(`SELECT pg_size_pretty(pg_database_size(current_database())) s`)).rows[0].s;
 await src.end();
 await dst.end();
-console.log(`done in ${((Date.now() - t0) / 1000).toFixed(0)}s, cloud DB size ${size}`);
+log(`done, cloud DB size ${size}`);

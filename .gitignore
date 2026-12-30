@@ -9,3 +9,8 @@ exports/
 *.pem
 .DS_Store
 .tessdata
+
+# sync agent build output / connection files
+agent/out/
+agent/build/
+*.revidim

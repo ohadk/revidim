@@ -117,14 +117,14 @@ export async function getCustomerFull(lak: number) {
               c.sum_insured, c.duration_years, c.until_age, c.status_code
          FROM life_coverages c JOIN life_policies l ON l.id = c.life_policy_id WHERE l.lak_num = $1 ORDER BY c.life_policy_id, c.line_no`, [lak]),
     q(`SELECT d.id, d.rt_num, d.file_key, d.policy_number, d.claim_number, d.description, d.doc_date, d.doc_type, cl.label AS doc_type_label,
-              d.source, d.file_path, d.file_size, d.is_deleted, d.policy_key, d.link_source, d.in_storage
+              d.source, d.file_path, d.file_size, d.is_deleted, d.policy_key, d.link_source, d.in_storage, d.origin
        FROM documents d LEFT JOIN code_labels cl ON cl.kind = 51 AND cl.code = d.doc_type
        WHERE d.lak_num = $1 ORDER BY d.doc_date DESC NULLS LAST, d.id DESC`, [lak]),
     q(`SELECT t.*, co.name AS company_name, st.label AS status_label FROM claims t
          LEFT JOIN companies co ON co.code = t.company_code LEFT JOIN code_labels st ON st.kind = 83 AND st.code = t.status_code
        WHERE t.lak_num = $1 ORDER BY t.open_date DESC NULLS LAST`, [lak]),
     q(`SELECT n.id, n.policy_number, n.claim_number, n.note_date, n.written_date, n.text, n.user_code, u.label AS user_name,
-              n.kind_code, k.label AS kind_label, n.status_code, s.label AS status_label, n.is_done, n.is_deleted
+              n.kind_code, k.label AS kind_label, n.status_code, s.label AS status_label, n.is_done, n.is_deleted, n.origin, n.created_by
          FROM notes n LEFT JOIN code_labels u ON u.kind = 28 AND u.code = n.user_code
          LEFT JOIN code_labels k ON k.kind = 30 AND k.code = n.kind_code LEFT JOIN code_labels s ON s.kind = 29 AND s.code = n.status_code
        WHERE n.lak_num = $1 ORDER BY coalesce(n.note_date, n.written_date) DESC NULLS LAST, n.id DESC`, [lak]),

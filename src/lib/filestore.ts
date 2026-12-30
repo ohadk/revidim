@@ -96,3 +96,19 @@ export async function getDecrypted(relPath: string): Promise<Buffer | null> {
     throw e;
   }
 }
+
+// ---------- sync-app installers (not personal data: stored as-is under agent/, served by short-lived signed links) ----------
+export async function putPlain(key: string, body: Buffer, contentType: string) {
+  await s3().send(new PutObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key, Body: body, ContentType: contentType }));
+}
+export async function getPlainJson<T>(key: string): Promise<T | null> {
+  try {
+    const r = await s3().send(new GetObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key }));
+    return JSON.parse(await r.Body!.transformToString()) as T;
+  } catch { return null; }
+}
+export async function signedDownload(key: string, fileName: string, seconds = 300): Promise<string> {
+  const { getSignedUrl } = await import('@aws-sdk/s3-request-presigner');
+  return getSignedUrl(s3(), new GetObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key,
+    ResponseContentDisposition: `attachment; filename="${fileName}"` }), { expiresIn: seconds });
+}

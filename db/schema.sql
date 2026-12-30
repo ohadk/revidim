@@ -225,7 +225,9 @@ CREATE TABLE IF NOT EXISTS documents (
   policy_key    text,                             -- linked policy (policies / life_policies .policy_key)
   link_source   text,                             -- revidim | description | ocr
   in_storage    boolean NOT NULL DEFAULT false,   -- an encrypted copy is in file storage (see document_uploads)
-  cloud_status  text NOT NULL DEFAULT 'upload'     -- upload | kept_at_agency (older than the retention rule; file stays on the agency PC)
+  cloud_status  text NOT NULL DEFAULT 'upload',    -- upload | kept_at_agency (older than the retention rule; file stays on the agency PC)
+  doc_ref       text,                             -- stable id across syncs (keyed hash of the Revidim record), set by the sync
+  origin        text NOT NULL DEFAULT 'revidim'   -- revidim | cloud (added in the web app; never removed by the sync)
 );
 CREATE INDEX IF NOT EXISTS documents_lak_idx ON documents(lak_num);
 CREATE INDEX IF NOT EXISTS documents_policy_idx ON documents(policy_key);
@@ -272,6 +274,9 @@ CREATE TABLE IF NOT EXISTS notes (
   is_done       boolean,
   is_deleted    boolean NOT NULL DEFAULT false,
   raw           jsonb
+,
+  origin      text NOT NULL DEFAULT 'revidim',  -- revidim | cloud (added in the web app; never removed by the sync)
+  created_by  text
 );
 CREATE INDEX IF NOT EXISTS notes_lak_idx ON notes(lak_num);
 
@@ -430,7 +435,7 @@ BEGIN
             OR (length(p.n) >= 6 AND length(ltrim(regexp_replace(d.policy_number, '\D', '', 'g'), '0')) >= 6
                 AND (p.n LIKE ltrim(regexp_replace(d.policy_number, '\D', '', 'g'), '0') || '%'
                      OR ltrim(regexp_replace(d.policy_number, '\D', '', 'g'), '0') LIKE p.n || '%')))
-     ORDER BY d.id, (p.n = ltrim(regexp_replace(d.policy_number, '\D', '', 'g'), '0')) DESC, abs(coalesce(p.d - d.doc_date, 99999))) m
+     ORDER BY d.id, (p.n = ltrim(regexp_replace(d.policy_number, '\D', '', 'g'), '0')) DESC, abs(coalesce(p.d - d.doc_date, 99999)), p.policy_key COLLATE "C") m
   WHERE d.id = m.id;
 
   UPDATE documents d SET policy_key = m.policy_key, link_source = 'description' FROM (
@@ -447,7 +452,7 @@ BEGIN
              (d.doc_date BETWEEN p.s - 30 AND coalesce(p.e, p.s + 36500)) covers
         FROM documents d
         JOIN document_ocr o ON o.file_path = d.file_path
-        JOIN (SELECT DISTINCT ON (lak_num, n) lak_num, n, policy_key, s, e FROM _pol ORDER BY lak_num, n, d DESC NULLS LAST) p
+        JOIN (SELECT DISTINCT ON (lak_num, n) lak_num, n, policy_key, s, e FROM _pol ORDER BY lak_num, n, d DESC NULLS LAST, policy_key COLLATE "C") p
           ON p.lak_num = d.lak_num AND length(p.n) >= 6 AND p.n = ANY(o.numbers)
        WHERE d.policy_key IS NULL) z
      WHERE cands = 1 OR (covering = 1 AND covers)) m
@@ -482,3 +487,64 @@ CREATE OR REPLACE FUNCTION apply_retention(years int DEFAULT 2) RETURNS void LAN
   UPDATE documents d SET cloud_status = CASE WHEN k.keep THEN 'upload' ELSE 'kept_at_agency' END
     FROM keep k WHERE k.file_path = d.file_path;
 $$;
+
+-- ---------- sync agent (hosted DB): fingerprint of each customer's data as last received from the agency PC ----------
+CREATE TABLE IF NOT EXISTS agent_sync_state (
+  lak_num     int PRIMARY KEY,
+  hash        text NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS agent_lookup_state (
+  name        text PRIMARY KEY,
+  hash        text NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS agent_heartbeat (
+  agent       text PRIMARY KEY,
+  version     text,
+  last_seen   timestamptz NOT NULL DEFAULT now(),
+  last_push   timestamptz,
+  info        jsonb
+);
+
+-- ---------- changes made in the web app that the agency should enter into Revidim by hand ----------
+CREATE TABLE IF NOT EXISTS agency_tasks (
+  id           serial PRIMARY KEY,
+  lak_num      int NOT NULL,
+  kind         text NOT NULL,          -- policy_status | note | document | contact_update
+  policy_key   text,
+  document_id  int,                    -- documents.id of a file added in the web app
+  payload      text,                   -- JSON with the details (encrypted on the hosted DB)
+  status       text NOT NULL DEFAULT 'open',   -- open | done | skipped
+  created_by   text,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  resolved_by  text,
+  resolved_at  timestamptz,
+  resolution_note text
+);
+CREATE INDEX IF NOT EXISTS agency_tasks_open_idx ON agency_tasks(status, created_at);
+CREATE INDEX IF NOT EXISTS agency_tasks_lak_idx ON agency_tasks(lak_num);
+
+-- ---------- hosted DB: facts about Revidim documents that the agency PC doesn't own (survive a customer's re-sync) ----------
+-- OCR links made on the Mac, by the document's stable doc_ref
+CREATE TABLE IF NOT EXISTS doc_links (
+  doc_ref     text PRIMARY KEY,
+  policy_key  text NOT NULL,
+  link_source text NOT NULL DEFAULT 'ocr'
+);
+-- encrypted copies in file storage, by doc_ref (the object name itself is derived from the file path)
+CREATE TABLE IF NOT EXISTS doc_storage (
+  doc_ref     text PRIMARY KEY,
+  file_size   bigint,
+  uploaded_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS documents_docref_idx ON documents(doc_ref);
+-- large agent payloads (e.g. the unassigned rows) arrive in parts and are applied once all parts are in
+CREATE TABLE IF NOT EXISTS agent_staging (
+  id          text NOT NULL,
+  idx         int NOT NULL,
+  total       int NOT NULL,
+  data        text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (id, idx)
+);
