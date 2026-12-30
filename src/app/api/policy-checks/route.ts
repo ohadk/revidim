@@ -10,8 +10,7 @@ export async function POST(req: Request) {
   if (!key || !['active', 'inactive', null].includes(verdict)) return Response.json({ error: 'policy_key and verdict (active|inactive|null) required' }, { status: 400 });
   const [pol] = await q<{ lak_num: number }>(`SELECT lak_num FROM life_policies WHERE policy_key = $1`, [key]);
   if (!pol) return Response.json({ error: 'unknown policy_key' }, { status: 404 });
-  const auth = req.headers.get('authorization') ?? '';
-  const who = auth.startsWith('Basic ') ? atob(auth.slice(6)).split(':')[0] : 'api';
+  const who = req.headers.get('x-user') ?? 'api'; // set by the middleware from the session / token
   if (verdict === null) await q(`DELETE FROM policy_checks WHERE policy_key = $1`, [key]);
   else await q(`INSERT INTO policy_checks (policy_key, verdict, note, checked_by) VALUES ($1, $2, $3, $4)
                 ON CONFLICT (policy_key) DO UPDATE SET verdict = $2, note = $3, checked_by = $4, checked_at = now()`,

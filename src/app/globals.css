@@ -274,3 +274,27 @@ code { font-size: 12.5px; background: var(--surface-3); padding: 1px 5px; border
 .msg > .muted:last-child { padding: 10px 14px 14px; }
 .msg-deleted { opacity: .7; }
 @media (max-width: 800px) { .msg > summary { grid-template-columns: 60px 1fr 80px; } .msg-preview { display: none; } }
+
+/* ---------- login ---------- */
+.login-page { min-height: 100vh; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(1200px 600px at 80% -10%, var(--accent-soft), transparent 60%), var(--bg); }
+.login-card { width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+  box-shadow: var(--shadow-lg); padding: 32px 28px 22px; }
+.login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
+.login-brand strong { display: block; font-size: 16px; } .login-brand small { color: var(--muted); font-size: 12px; }
+.login-card h1 { font-size: 22px; margin: 0 0 4px; }
+.login-card > p.muted:not(.login-foot) { margin: 0 0 20px; }
+.login-form { display: flex; flex-direction: column; gap: 14px; }
+.login-form label { display: flex; flex-direction: column; gap: 6px; font-weight: 500; font-size: 14px; }
+.login-form input { padding: 11px 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); font-size: 15px; width: 100%; }
+.login-form input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.pw-wrap { position: relative; display: block; }
+.pw-toggle { position: absolute; inset-inline-start: 8px; top: 50%; transform: translateY(-50%); border: 0; background: none;
+  color: var(--accent); font-size: 13px; cursor: pointer; padding: 4px 6px; }
+.login-error { background: var(--red-bg); color: var(--red); border: 1px solid var(--red-border); border-radius: 8px; padding: 9px 12px; font-size: 14px; }
+.login-btn { justify-content: center; padding: 11px; font-size: 15px; margin-top: 4px; color: var(--surface); font-weight: 600; }
+.login-btn:hover { color: var(--surface); }
+.login-btn:disabled { opacity: .7; cursor: wait; }
+.login-foot { text-align: center; font-size: 12.5px; margin: 18px 0 0; }
+.logout { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.pw-wrap input { padding-inline-start: 56px; }
