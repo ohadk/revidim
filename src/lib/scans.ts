@@ -22,9 +22,9 @@ export async function scanCounts() {
 
 /** On the hosted DB suggestions are ciphertext, so "has a suggestion" is decided after decrypting (q does it). */
 export async function listScans(view: ScanView, page = 1, pageSize = 60) {
-  const where = view === 'done' ? `status IN ('assigned', 'deleted')` : `status = 'open'`;
+  const where = view === 'done' ? `status IN ('assigned', 'deleted')` : `status = 'open'`; // prefixed with s. below
   const all = (await q<any>(`SELECT s.*, c.full_name AS assigned_name FROM unassigned_scans s LEFT JOIN customers c ON c.lak_num = s.assigned_lak
-     WHERE ${where} ORDER BY ${view === 'done' ? 's.resolved_at DESC' : 's.file_date DESC NULLS LAST, s.id DESC'}`)).map((r) => ({ ...r, suggestions: parse(r.suggestions) })) as Scan[];
+     WHERE s.${where} ORDER BY ${view === 'done' ? 's.resolved_at DESC' : 's.file_date DESC NULLS LAST, s.id DESC'}`)).map((r) => ({ ...r, suggestions: parse(r.suggestions) })) as Scan[];
   let rows = view === 'done' ? all : all.filter((s) => (view === 'suggested') === s.suggestions.length > 0);
   if (view === 'suggested') rows.sort((a, b) => (b.suggestions[0]?.score ?? 0) - (a.suggestions[0]?.score ?? 0));
   const total = rows.length;

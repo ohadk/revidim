@@ -131,7 +131,7 @@ async function upsert(target: pg.Client, enc: boolean) {
   for (let i = 0; i < rows.length; i += 500) {
     const part = rows.slice(i, i + 500);
     const params: unknown[] = [];
-    const values = part.map((r) => '(' + [r.scan_ref, e(r.file_path), r.file_size, r.file_date, r.pages, r.in_storage, e(r.suggestions)]
+    const values = part.map((r) => '(' + [r.scan_ref, e(r.file_path), r.file_size, r.file_date, r.pages, r.in_storage, r.suggestions === "[]" ? null : e(r.suggestions)]
       .map((v) => { params.push(v); return '$' + params.length; }).join(',') + ')').join(',');
     await target.query(`INSERT INTO unassigned_scans (scan_ref, file_path, file_size, file_date, pages, in_storage, suggestions) VALUES ${values}
       ON CONFLICT (scan_ref) DO UPDATE SET file_size = EXCLUDED.file_size, file_date = EXCLUDED.file_date, pages = EXCLUDED.pages,
